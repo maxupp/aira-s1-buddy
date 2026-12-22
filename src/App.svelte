@@ -116,7 +116,7 @@
     <dt>Space</dt><dd>Play or stop the S-1</dd>
     <dt>Hold and slide</dt><dd>Play across the on-screen keys</dd>
     <dt>A to K</dt><dd>Play notes in the Sound and Sound bank views</dd>
-    <dt>Arrow keys</dt><dd>Step through the sound bank after choosing a sound</dd>
+    <dt>Arrow keys</dt><dd>Step through the sounds shown after choosing one</dd>
     <dt>Comma, period</dt><dd>Octave down or up</dd>
     <dt>⌘Z or Ctrl Z</dt><dd>Undo. Add Shift to redo</dd>
   </dl>

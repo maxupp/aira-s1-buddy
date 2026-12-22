@@ -157,6 +157,26 @@ describe('playing on the S-1', () => {
 })
 
 describe('sound bank', () => {
+  it('saves a tweaked sound and brings it back', async () => {
+    const { editor } = await connect()
+    editor.loadPreset(SOUNDBANK[0])
+    editor.setValue(CUTOFF, 33)
+    editor.saveSound(' Mine ')
+    const [saved] = editor.collection.sounds
+    expect(saved.name).toBe('Mine')
+    editor.sendInitSound()
+    editor.loadPreset(saved)
+    expect(editor.sound.values[CUTOFF]?.value).toBe(33)
+  })
+
+  it('does not save a sound it only partly knows', async () => {
+    const { editor } = await connect()
+    editor.setValue(CUTOFF, 33)
+    expect(editor.canSaveSound).toBe(false)
+    editor.saveSound('Mine')
+    expect(editor.collection.sounds).toEqual([])
+  })
+
   const NOTE_ON = 0x92
   const [first, second] = SOUNDBANK
   beforeEach(() => void vi.useFakeTimers())

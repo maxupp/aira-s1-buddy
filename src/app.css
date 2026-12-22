@@ -49,6 +49,8 @@ h2 {
 button,
 select,
 input[type='number'],
+input[type='text'],
+input[type='search'],
 .button {
   min-width: 0;
   padding: 0.35rem 0.75rem;
@@ -69,12 +71,15 @@ select:hover:enabled,
 }
 
 button:disabled,
-select:disabled {
+select:disabled,
+input:disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }
 
-input[type='number'] {
+input[type='number'],
+input[type='text'],
+input[type='search'] {
   background: var(--well);
   cursor: text;
 }

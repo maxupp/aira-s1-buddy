@@ -57,6 +57,20 @@ export const DEMOS = {
     tempo: 90,
     phrases: [note(15, 57, 64, 67, 72), rest(1), note(15, 53, 60, 64, 69), rest(1), note(15, 48, 60, 64, 67), rest(1), note(15, 55, 59, 62, 69), rest(1)],
   },
+  keys: {
+    label: 'Keys',
+    tempo: 100,
+    phrases: [
+      loud(2, 57, 64), note(1, 69), note(1, 72), note(2, 71), note(2, 64), loud(2, 53, 60), note(1, 69), note(1, 72), note(2, 76), note(2, 72),
+      loud(2, 48, 60), note(1, 67), note(1, 72), note(2, 74), note(2, 67), loud(2, 55, 62), note(1, 67), note(1, 71), note(4, 74),
+    ],
+  },
+  drone: { label: 'Drone', tempo: 80, phrases: [note(31, 45, 57, 64), rest(1), note(31, 41, 57, 60), rest(1)] },
+  held: { label: 'Held notes', tempo: 120, phrases: [note(15, 57), rest(1), note(15, 53), rest(1)] },
+  hits: { label: 'Single hits', tempo: 110, phrases: [note(12, 57), rest(4), note(12, 64), rest(4)] },
+  kick: { label: 'Kick beat', tempo: 124, phrases: [loud(1, 45), rest(3), loud(1, 45), rest(3), loud(1, 45), rest(3), loud(1, 45), rest(1), note(1, 45), rest(1)] },
+  backbeat: { label: 'Backbeat', tempo: 116, phrases: [rest(4), loud(1, 57), rest(4), note(1, 57), rest(2), loud(1, 57), rest(2), note(1, 57)] },
+  hats: { label: 'Sixteenths', tempo: 122, phrases: Array.from({ length: 16 }, (_, i) => (i % 4 === 2 ? loud(1, 57) : note(1, 57))) },
 } as const satisfies Record<string, { label: string; tempo: number; phrases: readonly Phrase[] }>
 
 export type DemoId = keyof typeof DEMOS
