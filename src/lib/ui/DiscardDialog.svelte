@@ -3,13 +3,18 @@
 
   let dialog: HTMLDialogElement
 
+  /** The browser reports closing late, when the next question may already be open. */
+  function closed() {
+    if (!dialog.open) editor.stay()
+  }
+
   $effect(() => {
     if (editor.leaving) dialog.showModal()
     else dialog.close()
   })
 </script>
 
-<dialog bind:this={dialog} aria-labelledby="discard-title" onclose={() => editor.stay()}>
+<dialog bind:this={dialog} aria-labelledby="discard-title" onclose={closed}>
   <h2 id="discard-title">Discard your changes to {editor.preset?.name ?? 'this sound'}?</h2>
   <div>
     <button type="button" onclick={() => editor.stay()}>Cancel</button>

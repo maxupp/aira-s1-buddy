@@ -55,9 +55,9 @@
     <button
       type="button"
       class="wide"
-      disabled={!editor.canVary}
-      title="Changes this sound a little at random. Press again for another try. Undo goes back."
-      onclick={() => editor.varySound()}>Try a variation</button
+      disabled={!editor.canMutate}
+      title="Changes this sound at random. Press again for another try. Undo goes back."
+      onclick={() => editor.mutateSound()}>Mutate</button
     >
     <button
       type="button"

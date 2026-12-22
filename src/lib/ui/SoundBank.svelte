@@ -9,7 +9,6 @@
 <script lang="ts">
   import { editor } from '../editor.svelte'
   import type { BankSound, SavedSound } from '../s1/collection.svelte'
-  import { DEMOS, type DemoId } from '../s1/demos'
   import { CATEGORIES, SOUNDBANK } from '../s1/soundbank'
   import Keyboard from './Keyboard.svelte'
 
@@ -20,7 +19,6 @@
     favourites: 'No favourites yet. Choose the star next to a sound to keep it here.',
     own: 'No sounds of your own yet. Change a sound you like, then name and save it on the left.',
   }
-  const demos = Object.entries(DEMOS) as [DemoId, (typeof DEMOS)[DemoId]][]
 
   let search = $state('')
   let removed = $state.raw<SavedSound | null>(null)
@@ -49,9 +47,9 @@
   }
 
   function choose(event: MouseEvent, sound: BankSound) {
-    // The mark stays on the edited sound until its changes are discarded.
-    if (editor.edited) event.preventDefault()
     editor.loadPreset(sound)
+    // The mark stays on the edited sound until its changes are discarded.
+    if (editor.leaving) event.preventDefault()
   }
 
   function remove(sound: SavedSound) {
@@ -71,13 +69,6 @@
 
 <div class="bank">
   <div class="bar">
-    <button type="button" class="play" aria-pressed={editor.demo.playing} disabled={!connected} onclick={() => editor.toggleDemo()}>
-      {editor.demo.playing ? 'Stop demo' : 'Play demo'}
-    </button>
-    <select aria-label="Demo" value={editor.demoChoice ?? ''} onchange={(e) => (editor.demoChoice = (e.currentTarget.value || null) as DemoId | null)}>
-      <option value="">Best fit: {DEMOS[editor.preset?.demo ?? 'bass'].label}</option>
-      {#each demos as [id, { label }] (id)}<option value={id}>{label}</option>{/each}
-    </select>
     <p>Choosing a sound replaces the current sound on the S-1. The stored pattern stays as it is.</p>
     <input type="search" bind:value={search} placeholder="Search all sounds" aria-label="Search all sounds" />
   </div>
@@ -147,12 +138,6 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 0.5rem 0.9rem;
-  }
-  .play {
-    min-width: 6.5rem;
-  }
-  .play[aria-pressed='true'] {
-    background: var(--source);
   }
   .bar p {
     flex: 1 1 16rem;

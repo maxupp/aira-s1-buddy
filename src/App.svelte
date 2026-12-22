@@ -3,6 +3,7 @@
   import { editor } from './lib/editor.svelte'
   import type { LinkStatus } from './lib/midi/link.svelte'
   import { PARAMETERS } from './lib/s1/parameters'
+  import DemoControls from './lib/ui/DemoControls.svelte'
   import DiscardDialog from './lib/ui/DiscardDialog.svelte'
   import ExportPanel from './lib/ui/ExportPanel.svelte'
   import PatternPads from './lib/ui/PatternPads.svelte'
@@ -29,6 +30,8 @@
     { id: 'pattern', label: 'Pattern' },
   ] as const
   let view = $state((VIEWS.find(({ id }) => id === localStorage.getItem(VIEW_KEY)) ?? VIEWS[0]).id)
+  /** Changes when the header wraps. */
+  let headerHeight = $state(0)
   const connected = $derived(editor.link.status === 'connected')
   /** A few settings stay unknown even with a backup or the init sound, so those alone are not worth a hint. */
   const mostlyUnknown = $derived(PARAMETERS.filter(({ cc }) => editor.sound.values[cc]).length < PARAMETERS.length / 2)
@@ -71,7 +74,7 @@
 
 <DiscardDialog />
 
-<header>
+<header bind:offsetHeight={headerHeight}>
   <h1>S-1 buddy</h1>
   <p class={['status', { connected }]} role="status">{STATUS_TEXT[editor.link.status]}</p>
   <div class="views" role="group" aria-label="View">
@@ -79,6 +82,7 @@
       <button type="button" aria-pressed={view === id} onclick={() => show(id)}>{label}</button>
     {/each}
   </div>
+  <DemoControls />
   <div class="tools">
     <button type="button" disabled={!editor.canUndo} onclick={() => editor.undo()}>Undo</button>
     <button type="button" disabled={!editor.canRedo} onclick={() => editor.redo()}>Redo</button>
@@ -130,7 +134,7 @@
   <h2>Changing a sound</h2>
   <dl>
     <dt>Original, Edited</dt><dd>Switch between the sound you chose and your changes</dd>
-    <dt>Try a variation</dt><dd>Small random changes. Each press starts again from the same sound, until you change or save it</dd>
+    <dt>Mutate</dt><dd>Random changes. Each press starts again from the same sound, until you change or save it</dd>
   </dl>
   <h2>What the rings mean</h2>
   <dl>
@@ -141,7 +145,7 @@
   <p>S-1 buddy is free software under the GPL. <a href="https://github.com/maxupp/aira-s1-buddy">Source code on GitHub</a>. Not affiliated with Roland.</p>
 </div>
 
-<div class="layout">
+<div class="layout" style:--header="{headerHeight}px">
   <Sidebar />
   <main>
     {#each editor.importProblems as problem (problem)}<p class="problem" role="alert">{problem}</p>{/each}
@@ -173,11 +177,15 @@
 
 <style>
   header {
+    position: sticky;
+    top: 0;
+    z-index: 2;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 0.5rem 1.25rem;
     padding: 0.6rem 1rem;
+    background: var(--ground);
   }
   h1 {
     font-size: 1.125rem;
@@ -218,7 +226,6 @@
   }
   .tools {
     display: flex;
-    flex: 1 1 0;
     flex-wrap: wrap;
     justify-content: flex-end;
     gap: 0.4rem;
@@ -250,7 +257,7 @@
   }
   .layout > :global(aside) {
     position: sticky;
-    top: 0.75rem;
+    top: calc(var(--header) + 0.25rem);
   }
   main {
     display: grid;
@@ -323,6 +330,9 @@
     color: var(--text);
   }
   @media (max-width: 62rem) {
+    header {
+      position: static;
+    }
     .layout {
       grid-template-columns: minmax(0, 1fr);
     }

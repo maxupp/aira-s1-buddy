@@ -13,7 +13,7 @@ import { Player } from './s1/player.svelte'
 import { demoPattern, type DemoId } from './s1/demos'
 import { initSound, initValue } from './s1/init'
 import { presetValues } from './s1/preset'
-import { vary } from './s1/variation'
+import { mutate } from './s1/mutation'
 import { applyLive, patternValues, soundFromPattern, storeLiveSound, unknownSound, withBackup } from './s1/sound'
 
 const SETTINGS_KEY = 's1-buddy.settings'
@@ -70,8 +70,8 @@ class Editor {
   #aside = $state.raw<CcValue[] | null>(null)
   /** What to do once the user agrees to discard their changes to the sound. */
   leaving = $state.raw<(() => void) | null>(null)
-  /** What variations start from, so that trying many does not drift away. */
-  #variationBase: CcValue[] | undefined
+  /** What mutations start from, so that trying many does not drift away. */
+  #mutationBase: CcValue[] | undefined
   readonly collection = new Collection()
   /** Null picks the demo that suits the sound. */
   demoChoice = $state<DemoId | null>(null)
@@ -148,13 +148,28 @@ class Editor {
   /** Takes the current sound as the one that later edits are compared with. */
   #setOrigin(preset: BankSound | null): void {
     this.#origin = { preset, values: new Map(patternValues(this.sound)) }
-    this.#variationBase = undefined
+    this.#mutationBase = undefined
   }
 
   /** Runs at once, or after the user agrees when changes to the sound would be lost. */
   #leaveSound(go: () => void): void {
     if (this.edited) this.leaving = go
     else go()
+  }
+
+  /** Like leaving, for changes that undo can bring back. Mutations are quick tries, so they do not need asking about. */
+  #swapSound(go: () => void): void {
+    if (!this.#onlyMutated) {
+      this.#leaveSound(go)
+      return
+    }
+    this.hearOriginal(false)
+    go()
+  }
+
+  get #onlyMutated(): boolean {
+    const { values } = this.#origin
+    return this.#mutationBase?.every(([cc, value]) => values.get(cc) === value) ?? false
   }
 
   discardAndLeave(): void {
@@ -264,7 +279,7 @@ class Editor {
   setValues(values: CcValue[], gesture?: symbol): void {
     if (this.link.status !== 'connected') return
     this.#editOriginal()
-    this.#variationBase = undefined
+    this.#mutationBase = undefined
     this.#record(this.#currentSound(values), gesture)
     this.#sendValues(values)
   }
@@ -276,7 +291,7 @@ class Editor {
 
   /** Puts the synth on the init sound, so that both sides match without a backup. Patterns stay as they are. */
   sendInitSound(): void {
-    this.#leaveSound(() => this.#replaceSound(initSound(this.#delaySynced), null))
+    this.#swapSound(() => this.#replaceSound(initSound(this.#delaySynced), null))
   }
 
   #replaceSound(values: CcValue[], preset: BankSound | null): void {
@@ -285,17 +300,17 @@ class Editor {
     this.#setOrigin(preset)
   }
 
-  get canVary(): boolean {
+  get canMutate(): boolean {
     return this.link.status === 'connected' && initSound(this.#delaySynced).every(([cc]) => this.sound.values[cc])
   }
 
-  /** Changes the sound a little at random. Pressed again, it tries another change to the same sound. */
-  varySound(random?: () => number): void {
-    if (!this.canVary) return
-    const base = this.#variationBase ?? patternValues(this.sound)
-    const next = new Map([...base, ...vary(base, random)])
+  /** Changes the sound at random. Pressed again, it tries another change to the same sound. */
+  mutateSound(random?: () => number): void {
+    if (!this.canMutate) return
+    const base = this.#mutationBase ?? patternValues(this.sound)
+    const next = new Map([...base, ...mutate(base, random)])
     this.setValues([...next].filter(([cc, value]) => this.sound.values[cc]?.value !== value))
-    this.#variationBase = base
+    this.#mutationBase = base
     this.touched = null
   }
 
@@ -307,7 +322,7 @@ class Editor {
   /** Puts the synth on a sound from the bank. Patterns stay as they are. */
   loadPreset(preset: BankSound): void {
     if (this.link.status !== 'connected') return
-    this.#leaveSound(() => {
+    this.#swapSound(() => {
       const values = preset.category === 'own' ? savedValues(preset, this.#delaySynced) : presetValues(preset, this.#delaySynced)
       this.#replaceSound(values, preset)
     })
@@ -520,7 +535,7 @@ class Editor {
 
   #apply(snapshot: Snapshot): void {
     this.#gesture = undefined
-    this.#variationBase = undefined
+    this.#mutationBase = undefined
     if ('sound' in snapshot) {
       this.#sendValues(snapshot.sound)
       this.#origin = snapshot.origin
@@ -546,7 +561,7 @@ class Editor {
     this.touched = null
     this.leaving = null
     this.#aside = null
-    this.#variationBase = undefined
+    this.#mutationBase = undefined
     this.#origin = UNKNOWN_ORIGIN
   }
 
@@ -584,7 +599,7 @@ class Editor {
       case 'cc':
         if (message.channel === this.channels.synth && applyLive(this.sound, message.cc, message.value)) {
           this.#editOriginal()
-          this.#variationBase = undefined
+          this.#mutationBase = undefined
           this.touched = message.cc
         }
         break
