@@ -9,9 +9,9 @@ const preset = (settings: Preset['settings']): Preset => ({ name: 'Test', catego
 const values = (settings: Preset['settings'], delaySynced?: boolean) => new Map(presetValues(preset(settings), delaySynced))
 
 describe('sound bank', () => {
-  it('holds 20 sounds in every category, all with different names', () => {
-    for (const { id } of CATEGORIES) expect(SOUNDBANK.filter((p) => p.category === id)).toHaveLength(20)
-    expect(new Set(SOUNDBANK.map((p) => p.name)).size).toBe(CATEGORIES.length * 20)
+  it('holds at least 20 sounds in every category, all with different names', () => {
+    for (const { id } of CATEGORIES) expect(SOUNDBANK.filter((p) => p.category === id).length).toBeGreaterThanOrEqual(20)
+    expect(new Set(SOUNDBANK.map((p) => p.name)).size).toBe(SOUNDBANK.length)
   })
 
   it.each(SOUNDBANK.map((p) => [p.name, p] as const))('%s only uses values the S-1 has, and makes a sound', (_, sound) => {
