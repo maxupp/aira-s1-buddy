@@ -4,7 +4,7 @@ const key = make('keys', 'keys')
 const PLUCK = { ...POLY, sustain: 0 } as const
 
 export const KEYS = [
-  key('Kalimba', 'Thumb piano with a tick', { ...PLUCK, ...RING, noise: 40, resonance: 222, cutoff: RING_OCTAVE, keyboard: 255, filterEnv: 50, decay: 72, release: 72, reverb: 40 }),
+  key('Kalimba', 'Thumb piano with a tick', { ...PLUCK, ...RING, noise: 60, resonance: 222, cutoff: RING_OCTAVE, keyboard: 255, decay: 72, release: 72, reverb: 40 }),
   key('Music box', 'Tiny, high and nostalgic', { ...PLUCK, ...RING, resonance: 207, cutoff: RING_THREE_OCTAVES, keyboard: 255, decay: 104, release: 108, reverb: 130, delay: 60 }),
   key('Marimba', 'Wooden bars with a high overtone', { ...PLUCK, range: '4′', sub: 255, resonance: 170, cutoff: RING_TWO_OCTAVES, keyboard: 255, decay: 60, release: 58, reverb: 45, ...pulse(170) }),
   key('Vibraphone', 'Metal bars with a slow shimmer', { ...PLUCK, range: '4′', sub: 210, ...pulse(40), resonance: 150, cutoff: RING_TWO_OCTAVES, keyboard: 255, filterLfo: 95, lfoWave: 'Triangle', lfoRate: 118, decay: 200, release: 175, reverb: 110 }),

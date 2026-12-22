@@ -17,7 +17,7 @@ export const VIBRATO = { lfoWave: 'Triangle', lfoRate: 130, pitchLfo: 34 } as co
 /** The filter rings by itself and makes the tone. The sub only sets it off. */
 export const RING = { sub: 10, resonance: 255 } as const
 /** Cutoffs at which a filter that follows the keys rings in tune. */
-export const RING_UNISON = 87
+export const RING_OCTAVE_DOWN = 66
 export const RING_OCTAVE = 110
 export const RING_TWO_OCTAVES = 132
 export const RING_THREE_OCTAVES = 155

@@ -1,4 +1,4 @@
-import { chord, CLANG, LEGATO, make, MONO, POLY, pulse, PWM, RING, RING_UNISON, UNISON, VIBRATO } from './shared'
+import { chord, CLANG, LEGATO, make, MONO, POLY, pulse, PWM, UNISON, VIBRATO } from './shared'
 
 const lead = make('lead', 'melody')
 
@@ -8,7 +8,7 @@ export const LEADS = [
   lead('Super stack', 'Trance style detuned saws', { ...UNISON, saw: 105, cutoff: 234, resonance: 15, keyboard: 60, decay: 140, sustain: 230, release: 90, chorus: '3', reverb: 85, delay: 65, delayTime: '1/8D' }),
   lead('Hoover', 'Rave alarm', { ...UNISON, ...PWM, range: '16′', saw: 72, square: 68, sub: 41, subOctave: '−1', lfoRate: 150, cutoff: 216, resonance: 30, attack: 6, decay: 140, sustain: 230, release: 80, portamento: 'On', glide: 75, chorus: '4', reverb: 60 }),
   lead('Hollow reed', 'Clarinet-like square', { ...LEGATO, square: 255, widthFrom: 'Manual', width: 0, cutoff: 163, resonance: 15, filterEnv: 60, keyboard: 120, attack: 18, decay: 120, sustain: 200, release: 45, ...VIBRATO, pitchLfo: 26, reverb: 60 }),
-  lead('Theremin', 'Spooky sliding sine', { ...LEGATO, ...RING, resonance: 217, cutoff: RING_UNISON, keyboard: 255, attack: 45, sustain: 255, release: 75, portamento: 'On', glide: 95, ...VIBRATO, pitchLfo: 0, filterLfo: 26, reverb: 115 }),
+  lead('Theremin', 'Spooky sliding sine', { ...LEGATO, range: '4′', sub: 255, cutoff: 112, keyboard: 235, attack: 45, sustain: 255, release: 75, portamento: 'On', glide: 95, ...VIBRATO, pitchLfo: 46, reverb: 115 }),
   lead('G whistle', 'High West Coast whine', { ...LEGATO, range: '4′', saw: 235, cutoff: 190, resonance: 35, keyboard: 110, attack: 6, sustain: 255, release: 35, portamento: 'On', glide: 60, ...VIBRATO, pitchLfo: 32, reverb: 30, mode: 'Unison' }),
   lead('Pulse hero', 'Thin eight-bit pulse', { ...MONO, square: 255, widthFrom: 'Manual', width: 175, cutoff: 255, decay: 95, sustain: 150, release: 12, ...VIBRATO, pitchLfo: 28 }, 'arpeggio'),
   lead('Poly brass', 'Eighties fanfare', { ...POLY, saw: 132, square: 31, widthFrom: 'Manual', width: 30, cutoff: 140, resonance: 45, filterEnv: 166, keyboard: 60, attack: 44, decay: 140, sustain: 150, release: 60, chorus: '1', reverb: 60 }, 'chords'),
