@@ -130,7 +130,7 @@
   <h2>Changing a sound</h2>
   <dl>
     <dt>Original, Edited</dt><dd>Switch between the sound you chose and your changes</dd>
-    <dt>Try a variation</dt><dd>Small random changes. Each press starts again from the same sound, until you change or save it</dd>
+    <dt>Mutate</dt><dd>Random changes. Each press starts again from the same sound, until you change or save it</dd>
   </dl>
   <h2>What the rings mean</h2>
   <dl>

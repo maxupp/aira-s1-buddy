@@ -49,9 +49,9 @@
   }
 
   function choose(event: MouseEvent, sound: BankSound) {
-    // The mark stays on the edited sound until its changes are discarded.
-    if (editor.edited) event.preventDefault()
     editor.loadPreset(sound)
+    // The mark stays on the edited sound until its changes are discarded.
+    if (editor.leaving) event.preventDefault()
   }
 
   function remove(sound: SavedSound) {

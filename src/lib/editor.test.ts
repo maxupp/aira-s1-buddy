@@ -195,14 +195,39 @@ describe('an edited sound', () => {
     expect([editor.edited, editor.canCompare]).toEqual([true, false])
   })
 
-  it('tries variations of the same sound, each undone on its own', () => {
+  it('gives way without asking when it was only mutated, and undo brings it back', () => {
+    s1.editor.mutateSound()
+    const mutated = JSON.stringify(s1.editor.sound.values)
+    s1.editor.hearOriginal(true)
+    s1.editor.loadPreset(second)
+    expect([s1.editor.leaving, s1.editor.preset]).toEqual([null, second])
+    s1.editor.undo()
+    expect(JSON.stringify(s1.editor.sound.values)).toBe(mutated)
+  })
+
+  it.each([
+    ['tweaked before it was mutated', () => (tweak(), s1.editor.mutateSound())],
+    ['tweaked after it was mutated', () => (s1.editor.mutateSound(), tweak())],
+  ])('still asks when it was %s', (_, change) => {
+    change()
+    s1.editor.loadPreset(second)
+    expect(s1.editor.leaving).not.toBeNull()
+  })
+
+  it('asks before another pattern replaces a mutation, because undo cannot bring it back', () => {
+    s1.editor.mutateSound()
+    s1.editor.selectSlot(3)
+    expect(s1.editor.leaving).not.toBeNull()
+  })
+
+  it('tries mutations of the same sound, each undone on its own', () => {
     const before = JSON.stringify(s1.editor.sound.values)
     const everything = () => 0
-    s1.editor.varySound(everything)
+    s1.editor.mutateSound(everything)
     const once = JSON.stringify(s1.editor.sound.values)
     expect(once).not.toBe(before)
-    s1.editor.varySound(() => 0.4)
-    s1.editor.varySound(everything)
+    s1.editor.mutateSound(() => 0.4)
+    s1.editor.mutateSound(everything)
     expect(JSON.stringify(s1.editor.sound.values)).toBe(once)
     for (let i = 0; i < 3; i++) s1.editor.undo()
     expect(JSON.stringify(s1.editor.sound.values)).toBe(before)
