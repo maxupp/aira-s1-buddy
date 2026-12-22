@@ -8,7 +8,9 @@ import { slotFromFileName } from './prm/slots'
 import { ClockSender, TempoMeter } from './s1/clock'
 import type { PlaybackEvent } from './s1/playback'
 import { Player } from './s1/player.svelte'
+import { demoPattern, type DemoId } from './s1/demos'
 import { initSound, initValue } from './s1/init'
+import { presetValues, type Preset } from './s1/preset'
 import { applyLive, patternValues, soundFromPattern, storeLiveSound, unknownSound, withBackup } from './s1/sound'
 
 const SETTINGS_KEY = 's1-buddy.settings'
@@ -16,6 +18,7 @@ const DEFAULT_CHANNELS = { synth: 3, program: 16 }
 const VELOCITY = 100
 const UNDO_LIMIT = 200
 const DEFAULT_BPM = 120
+const DEFAULT_DEMO: DemoId = 'bass'
 /** Pattern files store hundredths of a bpm. */
 const TEMPO_SCALE = 100
 
@@ -44,6 +47,19 @@ class Editor {
     send: (event, time) => this.link.send(this.#encodeEvent(event), time),
     finished: (movedCcs, bent, time) => this.#settleMotion(movedCcs, bent, time),
   })
+  /** Plays a demo loop, to hear a sound without needing a pattern. */
+  readonly demo = new Player({
+    pattern: () => this.#demoPattern,
+    send: (event, time) => this.link.send(this.#encodeEvent(event), time),
+    finished: () => {},
+  })
+  /** The sound bank entry sent last. */
+  preset = $state.raw<Preset | null>(null)
+  /** Null picks the demo that suits the sound. */
+  demoChoice = $state<DemoId | null>(null)
+  readonly demoId = $derived<DemoId>(this.demoChoice ?? this.preset?.demo ?? DEFAULT_DEMO)
+  #demoBpm = $state<number | undefined>()
+  readonly #demoPattern = $derived(demoPattern(this.demoId, this.#demoBpm))
   readonly #tempo = new TempoMeter()
   readonly #clock = new ClockSender(() => this.#bpm, (time) => this.link.send(encode.clock(), time))
   channels = $state(loadChannels())
@@ -148,7 +164,7 @@ class Editor {
 
   setChannel(kind: keyof typeof DEFAULT_CHANNELS, channel: number): void {
     this.releaseNotes()
-    this.player.stop()
+    this.#stopPlayers()
     this.channels[kind] = channel
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(this.channels))
   }
@@ -174,6 +190,15 @@ class Editor {
   sendInitSound(): void {
     this.setValues(initSound(this.pattern && this.sound.delaySynced))
     this.touched = null
+    this.preset = null
+  }
+
+  /** Puts the synth on a sound from the bank. Patterns stay as they are. */
+  loadPreset(preset: Preset): void {
+    if (this.link.status !== 'connected') return
+    this.setValues(presetValues(preset, this.pattern && this.sound.delaySynced))
+    this.touched = null
+    this.preset = preset
   }
 
   selectSlot(slot: number): void {
@@ -188,15 +213,33 @@ class Editor {
 
   togglePreview(): void {
     if (this.player.playing) {
-      this.player.stop()
+      this.#stopPlayers()
       return
     }
+    this.demo.stop()
     if (this.playing) this.togglePlay()
     this.player.start()
   }
 
-  togglePlay(): void {
+  toggleDemo(): void {
+    if (this.demo.playing) {
+      this.demo.stop()
+      return
+    }
+    this.#stopPlayers()
+    if (this.playing) this.togglePlay()
+    // LFO and delay sync follow the S-1's own tempo, so the demo does too.
+    this.#demoBpm = this.#tempo.bpm
+    this.demo.start()
+  }
+
+  #stopPlayers(): void {
     this.player.stop()
+    this.demo.stop()
+  }
+
+  togglePlay(): void {
+    this.#stopPlayers()
     if (this.playing) {
       this.#clock.stop()
       this.link.send(encode.stop())
@@ -316,6 +359,7 @@ class Editor {
     this.#gesture = undefined
     if ('sound' in snapshot) {
       this.#sendValues(snapshot.sound)
+      if (snapshot.sound.length > 1) this.preset = null
       this.touched = snapshot.sound.length === 1 ? snapshot.sound[0][0] : null
       return
     }
@@ -336,6 +380,7 @@ class Editor {
     this.#redo = this.#redo.filter(isPattern)
     this.#gesture = undefined
     this.touched = null
+    this.preset = null
   }
 
   #encodeEvent(event: PlaybackEvent): number[] {
@@ -380,7 +425,7 @@ class Editor {
         break
       default:
         this.playing = message.type === 'start'
-        if (this.playing) this.player.stop()
+        if (this.playing) this.#stopPlayers()
         else this.#clock.stop()
     }
   }
@@ -396,7 +441,7 @@ class Editor {
   #forgetSound(): void {
     this.#held.clear()
     this.#forgetSoundHistory()
-    this.player.stop()
+    this.#stopPlayers()
     this.#clock.stop()
     this.#tempo.clear()
     this.playing = false

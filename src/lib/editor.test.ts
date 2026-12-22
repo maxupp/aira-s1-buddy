@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { testPattern } from './prm/fixture'
 import { slotFileName } from './prm/slots'
 import { PARAMETERS } from './s1/parameters'
+import { SOUNDBANK } from './s1/soundbank'
 
 const CUTOFF = 74
 const RESONANCE = 71
@@ -15,6 +16,7 @@ async function connect() {
   const output = { name: 'S-1 MIDI OUT', state: 'connected', send: (bytes: number[], time?: number) => { sent.push(bytes); times.push(time) } }
   const access = { inputs: new Map([['in', input]]), outputs: new Map([['out', output]]), onstatechange: null as (() => void) | null }
   vi.stubGlobal('navigator', { requestMIDIAccess: async () => access })
+  vi.stubGlobal('document', { hidden: false })
   vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {} })
   const { editor } = await import('./editor.svelte')
   await editor.link.open()
@@ -151,5 +153,49 @@ describe('playing on the S-1', () => {
     vi.advanceTimersByTime(1000)
     expect(s1.sent).toHaveLength(count)
     expect(s1.editor.playing).toBe(false)
+  })
+})
+
+describe('sound bank', () => {
+  const NOTE_ON = 0x92
+  const [first, second] = SOUNDBANK
+  beforeEach(() => void vi.useFakeTimers())
+  afterEach(() => void vi.useRealTimers())
+
+  it('sends a sound, and undo returns to the one before', async () => {
+    const { editor } = await connect()
+    editor.loadPreset(first)
+    const before = JSON.stringify(editor.sound.values)
+    editor.loadPreset(second)
+    expect(editor.preset).toBe(second)
+    expect(JSON.stringify(editor.sound.values)).not.toBe(before)
+    editor.undo()
+    expect(JSON.stringify(editor.sound.values)).toBe(before)
+    expect(editor.preset).toBeNull()
+  })
+
+  it('keeps the demo running while sounds change, then ends every note', async () => {
+    const { editor, sent } = await connect()
+    editor.toggleDemo()
+    vi.advanceTimersByTime(1000)
+    editor.loadPreset(second)
+    vi.advanceTimersByTime(1000)
+    expect(editor.demo.playing).toBe(true)
+    expect(editor.demoId).toBe(second.demo)
+    editor.toggleDemo()
+    const started = new Set(sent.filter(([status]) => status === NOTE_ON).map(([, note]) => note))
+    const ended = new Set(sent.filter(([status]) => status === NOTE_ON - 0x10).map(([, note]) => note))
+    expect(started.size).toBeGreaterThan(2)
+    expect(ended).toEqual(started)
+  })
+
+  it.each([
+    ['the S-1 plays', (e: Awaited<ReturnType<typeof connect>>) => e.editor.togglePlay()],
+    ['the S-1 is unplugged', (e: Awaited<ReturnType<typeof connect>>) => e.unplug()],
+  ])('stops the demo when %s', async (_, interrupt) => {
+    const s1 = await connect()
+    s1.editor.toggleDemo()
+    interrupt(s1)
+    expect(s1.editor.demo.playing).toBe(false)
   })
 })

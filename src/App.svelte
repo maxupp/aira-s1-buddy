@@ -8,6 +8,7 @@
   import PatternSettings from './lib/ui/PatternSettings.svelte'
   import Sequencer from './lib/ui/Sequencer.svelte'
   import Sidebar from './lib/ui/Sidebar.svelte'
+  import SoundBank from './lib/ui/SoundBank.svelte'
   import SoundPanel from './lib/ui/SoundPanel.svelte'
   import WaveCycle from './lib/ui/WaveCycle.svelte'
 
@@ -21,7 +22,12 @@
   const VIEW_KEY = 's1-buddy.view'
   const CHANNELS = Array.from({ length: 16 }, (_, i) => i + 1)
 
-  let view = $state<'sound' | 'pattern'>(localStorage.getItem(VIEW_KEY) === 'pattern' ? 'pattern' : 'sound')
+  const VIEWS = [
+    { id: 'sound', label: 'Sound' },
+    { id: 'bank', label: 'Sound bank' },
+    { id: 'pattern', label: 'Pattern' },
+  ] as const
+  let view = $state((VIEWS.find(({ id }) => id === localStorage.getItem(VIEW_KEY)) ?? VIEWS[0]).id)
   const connected = $derived(editor.link.status === 'connected')
   /** A few settings stay unknown even with a backup or the init sound, so those alone are not worth a hint. */
   const mostlyUnknown = $derived(PARAMETERS.filter(({ cc }) => editor.sound.values[cc]).length < PARAMETERS.length / 2)
@@ -38,7 +44,7 @@
 
   function shortcut(event: KeyboardEvent) {
     const target = event.target as HTMLElement
-    if (event.key === ' ' && !target.matches('button, select, input, summary')) {
+    if (event.key === ' ' && !target.matches('button, select, input:not([type=radio]), summary')) {
       event.preventDefault()
       if (connected && !event.repeat) editor.togglePlay()
       return
@@ -63,8 +69,9 @@
   <h1>S-1 buddy</h1>
   <p class={['status', { connected }]} role="status">{STATUS_TEXT[editor.link.status]}</p>
   <div class="views" role="group" aria-label="View">
-    <button type="button" aria-pressed={view === 'sound'} onclick={() => show('sound')}>Sound</button>
-    <button type="button" aria-pressed={view === 'pattern'} onclick={() => show('pattern')}>Pattern</button>
+    {#each VIEWS as { id, label } (id)}
+      <button type="button" aria-pressed={view === id} onclick={() => show(id)}>{label}</button>
+    {/each}
   </div>
   <div class="tools">
     <button type="button" disabled={!editor.canUndo} onclick={() => editor.undo()}>Undo</button>
@@ -107,7 +114,9 @@
   <h2>Keyboard</h2>
   <dl>
     <dt>Space</dt><dd>Play or stop the S-1</dd>
-    <dt>A to K</dt><dd>Play notes in the Sound view</dd>
+    <dt>Hold and slide</dt><dd>Play across the on-screen keys</dd>
+    <dt>A to K</dt><dd>Play notes in the Sound and Sound bank views</dd>
+    <dt>Arrow keys</dt><dd>Step through the sound bank after choosing a sound</dd>
     <dt>Comma, period</dt><dd>Octave down or up</dd>
     <dt>⌘Z or Ctrl Z</dt><dd>Undo. Add Shift to redo</dd>
   </dl>
@@ -128,6 +137,8 @@
         <p class="hint">The S-1 can’t send its settings, so dotted controls are unknown. Move one to sync it, open a backup folder, or start from the init sound.</p>
       {/if}
       <SoundPanel />
+    {:else if view === 'bank'}
+      <SoundBank />
     {:else if editor.pattern}
       <section class="wave"><h2>Draw and chop</h2><WaveCycle pattern={editor.pattern} /></section>
       <section class="sequence"><h2>Sequence</h2>{#key editor.slot}<Sequencer pattern={editor.pattern} />{/key}</section>

@@ -8,6 +8,7 @@
   const shown = $derived.by(() => {
     const parameter = editor.touched === null ? undefined : findParameter(editor.touched)
     const known = parameter && editor.sound.values[parameter.cc]
+    if (editor.preset && !parameter) return { name: 'From the sound bank', value: editor.preset.name }
     return parameter && known
       ? { name: `${SECTION_NAMES[parameter.section]}, ${parameter.label.toLowerCase()}`, value: formatFor(parameter, editor.sound)(known.value) }
       : { name: editor.slot === null ? 'No pattern chosen' : 'Pattern', value: editor.slot === null ? '–' : slotName(editor.slot) }
@@ -75,6 +76,7 @@
   }
   .long {
     font-size: 1.5rem;
+    white-space: normal;
   }
   .readout span {
     color: var(--muted);
