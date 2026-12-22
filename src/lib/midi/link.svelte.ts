@@ -10,18 +10,32 @@ function findPort<T extends MIDIPort>(ports: Iterable<T>): T | undefined {
   return [...ports].find((port) => port.state === 'connected' && S1_PORT.test(port.name ?? ''))
 }
 
+interface LinkPorts {
+  /** From the S-1. */
+  receive: (message: MidiMessage, time: number) => void
+  /** The S-1 came or went. */
+  changed: (connected: boolean) => void
+  /** From any other MIDI device, by name. */
+  control: (controller: string, message: MidiMessage, time: number) => void
+  /** A controller was unplugged. */
+  controllerLost: () => void
+}
+
+const nameOf = (port: MIDIPort) => port.name ?? 'MIDI controller'
+
 /** Finds the S-1 among the computer's MIDI ports and keeps up with it being unplugged and replugged. */
 export class S1Link {
   status = $state<LinkStatus>('idle')
   #access: MIDIAccess | undefined
   #input: MIDIInput | undefined
   #output: MIDIOutput | undefined
-  readonly #onMessage: (message: MidiMessage, time: number) => void
-  readonly #onChange: (connected: boolean) => void
+  /** Names of the other connected MIDI inputs. */
+  controllers = $state.raw<string[]>([])
+  #controllerInputs: MIDIInput[] = []
+  readonly #ports: LinkPorts
 
-  constructor(onMessage: (message: MidiMessage, time: number) => void, onChange: (connected: boolean) => void) {
-    this.#onMessage = onMessage
-    this.#onChange = onChange
+  constructor(ports: LinkPorts) {
+    this.#ports = ports
   }
 
   async open(): Promise<void> {
@@ -57,16 +71,31 @@ export class S1Link {
     if (input !== this.#input) {
       if (this.#input) this.#input.onmidimessage = null
       this.#input = input
-      if (input) {
-        input.onmidimessage = ({ data, timeStamp }) => {
-          const message = data && decode(data)
-          if (message) this.#onMessage(message, timeStamp)
-        }
-      }
+      if (input) this.#listen(input, this.#ports.receive)
     }
+    this.#attachControllers([...this.#access.inputs.values()])
     const changed = output !== this.#output
     this.#output = output
     this.status = output ? 'connected' : 'searching'
-    if (changed) this.#onChange(output !== undefined)
+    if (changed) this.#ports.changed(output !== undefined)
+  }
+
+  #attachControllers(inputs: MIDIInput[]): void {
+    const present = inputs.filter((port) => port.state === 'connected' && !S1_PORT.test(port.name ?? ''))
+    const lost = this.#controllerInputs.filter((port) => !present.includes(port))
+    const added = present.filter((port) => !this.#controllerInputs.includes(port))
+    this.#controllerInputs = present
+    if (!lost.length && !added.length) return
+    for (const port of lost) port.onmidimessage = null
+    for (const port of added) this.#listen(port, (message, time) => this.#ports.control(nameOf(port), message, time))
+    this.controllers = [...new Set(present.map(nameOf))]
+    if (lost.length) this.#ports.controllerLost()
+  }
+
+  #listen(port: MIDIInput, handle: (message: MidiMessage, time: number) => void): void {
+    port.onmidimessage = ({ data, timeStamp }) => {
+      const message = data && decode(data)
+      if (message) handle(message, timeStamp)
+    }
   }
 }

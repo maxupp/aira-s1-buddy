@@ -2,7 +2,7 @@
   import { editor } from '../editor.svelte'
   import { slotName } from '../prm/slots'
   import { findParameter } from '../s1/parameters'
-  import { formatFor, SECTION_NAMES } from './format'
+  import { controlName, formatFor } from './format'
 
   let name = $state('')
   let message = $state('')
@@ -21,12 +21,24 @@
   }
 
   const connected = $derived(editor.link.status === 'connected')
+  const { controllers } = editor
+  /** Leads through assigning a knob. */
+  const assignStep = $derived.by(() => {
+    const { target, latest } = controllers
+    if (target !== null) return { name: 'Now move a knob or fader on your controller', value: controlName(target) }
+    return { name: latest ? `CC ${latest.cc} moves it. Choose another, or finish` : 'The one your knob should move', value: latest ? controlName(latest.target) : 'Choose a control' }
+  })
   const shown = $derived.by(() => {
+    if (controllers.assigning) return assignStep
+    if (editor.waiting) {
+      const { cc, turn } = editor.waiting
+      return { name: `Turn your knob ${turn} to here to take over`, value: formatFor(findParameter(cc)!, editor.sound)(editor.sound.values[cc]?.value ?? 0) }
+    }
     const parameter = editor.touched === null ? undefined : findParameter(editor.touched)
     const known = parameter && editor.sound.values[parameter.cc]
     if (editor.preset && !parameter) return { name: (editor.preset.category === 'own' ? 'From My sounds' : 'From the sound bank') + (editor.edited ? ', edited' : ''), value: editor.preset.name }
     return parameter && known
-      ? { name: `${SECTION_NAMES[parameter.section]}, ${parameter.label.toLowerCase()}`, value: formatFor(parameter, editor.sound)(known.value) }
+      ? { name: controlName(parameter.cc), value: formatFor(parameter, editor.sound)(known.value) }
       : { name: editor.slot === null ? 'No pattern chosen' : 'Pattern', value: editor.slot === null ? '–' : slotName(editor.slot) }
   })
 </script>
@@ -36,6 +48,10 @@
     <strong class={{ long: shown.value.length > 6 }}>{shown.value}</strong>
     <span>{shown.name}</span>
   </div>
+
+  {#if controllers.assigning}
+    <button type="button" onclick={() => controllers.stopAssigning()}>Finish assigning</button>
+  {/if}
 
   <button type="button" class="transport" aria-pressed={editor.playing} disabled={!connected} onclick={() => editor.togglePlay()}>
     {editor.playing ? 'Stop' : 'Play'}
