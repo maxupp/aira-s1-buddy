@@ -111,7 +111,11 @@ describe('MIDI messages', () => {
     expect(encode.noteOff(1, 60)).toEqual([0x80, 60, 0])
   })
 
-  it.each([() => encode.cc(0, 1, 1), () => encode.cc(17, 1, 1), () => encode.cc(1, 128, 1), () => encode.noteOn(1, 60, 1.5)])(
+  it.each([[-8192, 0, 0], [0, 0, 64], [8191, 127, 127]])('encodes pitch bend %i', (value, low, high) => {
+    expect(encode.bend(3, value)).toEqual([0xe2, low, high])
+  })
+
+  it.each([() => encode.bend(1, 8192), () => encode.cc(0, 1, 1), () => encode.cc(17, 1, 1), () => encode.cc(1, 128, 1), () => encode.noteOn(1, 60, 1.5)])(
     'rejects out-of-range values', (send) => expect(send).toThrow(RangeError),
   )
 
