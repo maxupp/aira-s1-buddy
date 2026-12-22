@@ -28,9 +28,28 @@
   const disabled = $derived(editor.link.status !== 'connected')
   const list = $derived(syncLabels(cc, editor.sound))
   const reset = () => editor.resetValues([cc])
+  const { controllers } = editor
+  const assigned = $derived(controllers.assigning && controllers.assignments.some((a) => a.target === cc))
+
+  /** While knobs are being assigned, using a control only chooses it. */
+  function choose(event: Event) {
+    if (!controllers.assigning) return
+    if (event instanceof KeyboardEvent && event.key !== 'Enter' && event.key !== ' ') return
+    event.preventDefault()
+    event.stopPropagation()
+    controllers.choose(cc)
+  }
 </script>
 
-<div class={{ idle }}>
+<!-- The controls inside can be focused and have their own roles. -->
+<div
+  role="presentation"
+  class={{ idle, assignable: controllers.assigning, assigned, chosen: controllers.target === cc }}
+  onpointerdowncapture={choose}
+  onclickcapture={choose}
+  ondblclickcapture={choose}
+  onkeydowncapture={choose}
+>
   {#if parameter.kind === 'fader'}
     <Knob
       label={parameter.label}
@@ -70,6 +89,17 @@
 <style>
   .idle {
     opacity: 0.5;
+  }
+  .assignable {
+    border-radius: 8px;
+    outline: 1px dashed var(--track);
+    outline-offset: 2px;
+  }
+  .assigned {
+    outline: 1px solid var(--source);
+  }
+  .chosen {
+    outline: 2px solid var(--text);
   }
   .idle:hover,
   .idle:focus-within {

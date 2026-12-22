@@ -1,4 +1,5 @@
 import { SvelteSet } from 'svelte/reactivity'
+import { Controllers, type Assignment } from './midi/controllers.svelte'
 import { S1Link } from './midi/link.svelte'
 import { encode, type MidiMessage } from './midi/message'
 import { blankPatternText } from './prm/blank'
@@ -13,6 +14,8 @@ import { Player } from './s1/player.svelte'
 import { demoPattern, type DemoId } from './s1/demos'
 import { initSound, initValue } from './s1/init'
 import { presetValues } from './s1/preset'
+import { CC, findParameter } from './s1/parameters'
+import { controlValue, takesOver } from './s1/takeover'
 import { mutate } from './s1/mutation'
 import { applyLive, patternValues, soundFromPattern, storeLiveSound, unknownSound, withBackup } from './s1/sound'
 
@@ -22,6 +25,10 @@ const VELOCITY = 100
 const UNDO_LIMIT = 200
 const DEFAULT_BPM = 120
 const DEFAULT_DEMO: DemoId = 'bass'
+/** Played by hand, so they reach the S-1 without being assigned. */
+const PASSED_ON: readonly number[] = [CC.modWheel, CC.hold]
+/** A knob that rests this long starts a new undo step. */
+const KNOB_REST_MS = 800
 /** Pattern files store hundredths of a bpm. */
 const TEMPO_SCALE = 100
 
@@ -51,7 +58,17 @@ function loadChannels(): typeof DEFAULT_CHANNELS {
 }
 
 class Editor {
-  readonly link = new S1Link((message, time) => this.#receive(message, time), () => this.#forgetSound())
+  readonly link = new S1Link({
+    receive: (message, time) => this.#receive(message, time),
+    changed: () => this.#forgetSound(),
+    control: (controller, message, time) => this.#control(controller, message, time),
+    controllerLost: () => this.releaseNotes(),
+  })
+  readonly controllers = new Controllers()
+  /** Where each controller knob is, and the value it last gave. */
+  readonly #knobs = new Map<string, { position: number; given?: number; time: number; gesture: symbol }>()
+  /** An assigned knob that has not reached its control's value yet. */
+  waiting = $state.raw<{ cc: number; turn: 'up' | 'down' } | null>(null)
   /** Plays the edited pattern from the browser, using the S-1 as the sound source. */
   readonly player = new Player({
     pattern: () => this.pattern,
@@ -402,10 +419,10 @@ class Editor {
     this.playing = !this.playing
   }
 
-  noteOn(note: number): void {
+  noteOn(note: number, velocity = VELOCITY): void {
     if (this.held.has(note)) return
     this.held.add(note)
-    this.link.send(encode.noteOn(this.channels.synth, note, VELOCITY))
+    this.link.send(encode.noteOn(this.channels.synth, note, velocity))
   }
 
   noteOff(note: number): void {
@@ -413,9 +430,9 @@ class Editor {
   }
 
   /** A key on screen or on the computer goes down. A held key is let go by pressing it again. */
-  pressKey(note: number): void {
+  pressKey(note: number, velocity?: number): void {
     if (this.hold && this.held.has(note)) this.noteOff(note)
-    else this.noteOn(note)
+    else this.noteOn(note, velocity)
   }
 
   liftKey(note: number): void {
@@ -548,6 +565,7 @@ class Editor {
   }
 
   #sendValues(values: CcValue[]): void {
+    this.waiting = null
     this.link.sendSpaced(values.map(([cc, value]) => encode.cc(this.channels.synth, cc, value)))
     for (const [cc, value] of values) applyLive(this.sound, cc, value)
   }
@@ -560,6 +578,7 @@ class Editor {
     this.#gesture = undefined
     this.touched = null
     this.leaving = null
+    this.waiting = null
     this.#aside = null
     this.#mutationBase = undefined
     this.#origin = UNKNOWN_ORIGIN
@@ -594,12 +613,51 @@ class Editor {
     return this.#tempo.bpm ?? (pattern?.has('TEMPO') ? pattern.getInt('TEMPO') / TEMPO_SCALE : DEFAULT_BPM)
   }
 
+  /** Plays and shapes the S-1 from another MIDI device. Its clock and transport are left out. */
+  #control(controller: string, message: MidiMessage, time: number): void {
+    if (!this.controllers.isOn(controller)) return
+    switch (message.type) {
+      case 'noteOn':
+        this.pressKey(message.note, message.velocity)
+        break
+      case 'noteOff':
+        this.liftKey(message.note)
+        break
+      case 'bend':
+        this.link.send(encode.bend(this.channels.synth, message.value))
+        break
+      case 'cc': {
+        const { channel, cc, value } = message
+        const knob = { controller, channel, cc }
+        const assignment = this.controllers.find(knob)
+        if (this.controllers.assigning) this.controllers.assign(knob)
+        else if (assignment) this.#turn(assignment, value, time)
+        else if (PASSED_ON.includes(cc)) this.#sendValues([[cc, value]])
+      }
+    }
+  }
+
+  /** Moves a control once the knob has reached it, so that the sound does not jump. */
+  #turn({ controller, channel, cc: number, target }: Assignment, input: number, time: number): void {
+    const key = JSON.stringify([controller, channel, number, target])
+    const before = this.#knobs.get(key)
+    const position = controlValue(target, input, this.sound)
+    const current = this.sound.values[target]?.value
+    const inSteps = findParameter(target)?.kind !== 'fader'
+    const inControl = current === undefined || inSteps || before?.given === current || takesOver(before?.position, position, current)
+    const gesture = before && time - before.time < KNOB_REST_MS ? before.gesture : Symbol('controller')
+    this.#knobs.set(key, { position, given: inControl ? position : undefined, time, gesture })
+    this.waiting = inControl ? null : { cc: target, turn: position < current ? 'up' : 'down' }
+    if (inControl && position !== current) this.setValue(target, position, gesture)
+  }
+
   #receive(message: MidiMessage, time: number): void {
     switch (message.type) {
       case 'cc':
         if (message.channel === this.channels.synth && applyLive(this.sound, message.cc, message.value)) {
           this.#editOriginal()
           this.#mutationBase = undefined
+          this.waiting = null
           this.touched = message.cc
         }
         break
@@ -609,7 +667,8 @@ class Editor {
       case 'clock':
         this.#tempo.hear(time)
         break
-      default:
+      case 'start':
+      case 'stop':
         this.playing = message.type === 'start'
         if (this.playing) this.#stopPlayers()
         else this.#clock.stop()

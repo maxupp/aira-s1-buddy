@@ -1,5 +1,8 @@
 export type MidiMessage =
   | { type: 'cc'; channel: number; cc: number; value: number }
+  | { type: 'noteOn'; channel: number; note: number; velocity: number }
+  | { type: 'noteOff'; channel: number; note: number }
+  | { type: 'bend'; channel: number; value: number }
   | { type: 'program'; channel: number; program: number }
   | { type: 'start' | 'stop' | 'clock' }
 
@@ -41,6 +44,13 @@ export function decode(bytes: Uint8Array): MidiMessage | null {
   if (first === STATUS.stop) return { type: 'stop' }
   const channel = (first & 0x0f) + 1
   switch (first & 0xf0) {
+    case STATUS.noteOn:
+      if (bytes.length < 3) return null
+      return b === 0 ? { type: 'noteOff', channel, note: a } : { type: 'noteOn', channel, note: a, velocity: b }
+    case STATUS.noteOff:
+      return bytes.length < 3 ? null : { type: 'noteOff', channel, note: a }
+    case STATUS.bend:
+      return bytes.length < 3 ? null : { type: 'bend', channel, value: b * 128 + a - BEND_CENTRE }
     case STATUS.cc:
       return bytes.length < 3 ? null : { type: 'cc', channel, cc: a, value: b }
     case STATUS.program:

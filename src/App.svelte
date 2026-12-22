@@ -6,6 +6,7 @@
   import DemoControls from './lib/ui/DemoControls.svelte'
   import DiscardDialog from './lib/ui/DiscardDialog.svelte'
   import ExportPanel from './lib/ui/ExportPanel.svelte'
+  import MidiSettings from './lib/ui/MidiSettings.svelte'
   import PatternPads from './lib/ui/PatternPads.svelte'
   import PatternSettings from './lib/ui/PatternSettings.svelte'
   import Sequencer from './lib/ui/Sequencer.svelte'
@@ -22,7 +23,6 @@
     connected: 'S-1 connected',
   }
   const VIEW_KEY = 's1-buddy.view'
-  const CHANNELS = Array.from({ length: 16 }, (_, i) => i + 1)
 
   const VIEWS = [
     { id: 'sound', label: 'Sound' },
@@ -32,15 +32,24 @@
   let view = $state((VIEWS.find(({ id }) => id === localStorage.getItem(VIEW_KEY)) ?? VIEWS[0]).id)
   /** Changes when the header wraps. */
   let headerHeight = $state(0)
+  let midiPanel: HTMLElement
   const connected = $derived(editor.link.status === 'connected')
   /** A few settings stay unknown even with a backup or the init sound, so those alone are not worth a hint. */
   const mostlyUnknown = $derived(PARAMETERS.filter(({ cc }) => editor.sound.values[cc]).length < PARAMETERS.length / 2)
 
   function show(next: typeof view) {
     view = next
+    editor.controllers.stopAssigning()
     // The keys are not shown there, so held notes could not be let go.
     if (next === 'pattern') editor.releaseNotes()
     localStorage.setItem(VIEW_KEY, next)
+  }
+
+  /** The controls to choose from are in the Sound view. */
+  function assignKnobs() {
+    midiPanel.hidePopover()
+    show('sound')
+    editor.controllers.startAssigning()
   }
 
   onMount(() => {
@@ -90,25 +99,13 @@
       Open backup folder
       <input type="file" webkitdirectory multiple onchange={openFolder} />
     </label>
-    <button type="button" popovertarget="channels">Channels</button>
+    <button type="button" popovertarget="midi">MIDI</button>
     <button type="button" popovertarget="help">Help</button>
   </div>
 </header>
 
-<div id="channels" popover>
-  <h2>MIDI channels</h2>
-  <label>
-    Synth
-    <select value={editor.channels.synth} onchange={(e) => editor.setChannel('synth', Number(e.currentTarget.value))}>
-      {#each CHANNELS as channel (channel)}<option value={channel}>{channel}</option>{/each}
-    </select>
-  </label>
-  <label>
-    Pattern changes
-    <select value={editor.channels.program} onchange={(e) => editor.setChannel('program', Number(e.currentTarget.value))}>
-      {#each CHANNELS as channel (channel)}<option value={channel}>{channel}</option>{/each}
-    </select>
-  </label>
+<div id="midi" popover bind:this={midiPanel}>
+  <MidiSettings onassign={assignKnobs} />
 </div>
 
 <div id="help" popover>
@@ -136,6 +133,8 @@
     <dt>Original, Edited</dt><dd>Switch between the sound you chose and your changes</dd>
     <dt>Mutate</dt><dd>Random changes. Each press starts again from the same sound, until you change or save it</dd>
   </dl>
+  <h2>MIDI controllers</h2>
+  <p>A connected keyboard plays the S-1, with pitch bend, mod wheel and sustain pedal. To use its knobs, choose MIDI, then Assign knobs. A knob takes over once it reaches the control’s value, so the sound does not jump.</p>
   <h2>What the rings mean</h2>
   <dl>
     <dt>Filled</dt><dd>Matches the synth</dd>
@@ -299,13 +298,6 @@
     padding: 0.6rem 1rem;
     border-top: 1px solid var(--line);
     background: var(--ground);
-  }
-  [popover] label {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    margin-top: 0.6rem;
-    font-size: 0.875rem;
   }
   dl {
     display: grid;

@@ -8,16 +8,18 @@ const CUTOFF = 74
 const RESONANCE = 71
 
 /** A fresh editor connected to a stand-in for the synth. */
-async function connect() {
+async function connect(storage = new Map<string, string>()) {
   vi.resetModules()
   const sent: number[][] = []
   const times: (number | undefined)[] = []
-  const input = { name: 'S-1 MIDI IN', state: 'connected', onmidimessage: null as ((event: { data: Uint8Array; timeStamp: number }) => void) | null }
+  const port = (name: string) => ({ name, state: 'connected', onmidimessage: null as ((event: { data: Uint8Array; timeStamp: number }) => void) | null })
+  const input = port('S-1 MIDI IN')
   const output = { name: 'S-1 MIDI OUT', state: 'connected', send: (bytes: number[], time?: number) => { sent.push(bytes); times.push(time) } }
-  const access = { inputs: new Map([['in', input]]), outputs: new Map([['out', output]]), onstatechange: null as (() => void) | null }
+  const controller = port('Keys 25')
+  const access = { inputs: new Map([['in', input], ['keys', controller]]), outputs: new Map([['out', output]]), onstatechange: null as (() => void) | null }
   vi.stubGlobal('navigator', { requestMIDIAccess: async () => access })
   vi.stubGlobal('document', { hidden: false })
-  vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {} })
+  vi.stubGlobal('localStorage', { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value) })
   const { editor } = await import('./editor.svelte')
   await editor.link.open()
   const receiveAt = (timeStamp: number, ...bytes: number[]) => input.onmidimessage?.({ data: Uint8Array.from(bytes), timeStamp })
@@ -26,7 +28,13 @@ async function connect() {
     output.state = 'disconnected'
     access.onstatechange?.()
   }
-  return { editor, sent, times, receive, receiveAt, unplug }
+  const turnAt = (timeStamp: number, ...bytes: number[]) => controller.onmidimessage?.({ data: Uint8Array.from(bytes), timeStamp })
+  const play = (...bytes: number[]) => turnAt(0, ...bytes)
+  const unplugController = () => {
+    controller.state = 'disconnected'
+    access.onstatechange?.()
+  }
+  return { editor, sent, times, receive, receiveAt, unplug, play, turnAt, unplugController }
 }
 
 describe('sound changes', () => {
@@ -258,6 +266,107 @@ describe('keys', () => {
     editor.toggleHold()
     expect(editor.held.size).toBe(0)
     expect(sent.at(-1)?.slice(0, 2)).toEqual([OFF, NOTE + 4])
+  })
+})
+
+describe('a MIDI controller', () => {
+  const KNOB = 21
+  const NAME = 'Keys 25'
+  let s1: Awaited<ReturnType<typeof connect>>
+  let storage: Map<string, string>
+  beforeEach(async () => {
+    storage = new Map()
+    s1 = await connect(storage)
+  })
+  const cutoff = () => s1.editor.sound.values[CUTOFF]?.value
+  const assign = (target: number, cc = KNOB) => {
+    s1.editor.controllers.startAssigning()
+    s1.editor.controllers.choose(target)
+    s1.play(0xb0, cc, 64)
+    s1.editor.controllers.stopAssigning()
+  }
+  const turn = (...positions: number[]) => positions.forEach((position) => s1.play(0xb0, KNOB, position))
+
+  it('is told apart from the S-1', () => {
+    expect(s1.editor.link.controllers).toEqual([NAME])
+  })
+
+  it.each([
+    ['notes with their velocity', [[0x90, 60, 33], [0x80, 60, 0]], [[0x92, 60, 33], [0x82, 60, 0]]],
+    ['a note on without velocity as its end', [[0x95, 60, 33], [0x95, 60, 0]], [[0x92, 60, 33], [0x82, 60, 0]]],
+    ['pitch bend', [[0xe0, 5, 100]], [[0xe2, 5, 100]]],
+    ['mod wheel and sustain pedal', [[0xb0, 1, 9], [0xb0, 64, 127]], [[0xb2, 1, 9], [0xb2, 64, 127]]],
+    ['nothing for unassigned knobs, clock and program changes', [[0xb0, CUTOFF, 9], [0xf8], [0xfa], [0xc0, 3]], []],
+  ])('passes on %s, on the channel of the S-1', (_, played, expected) => {
+    for (const bytes of played) s1.play(...bytes)
+    expect(s1.sent).toEqual(expected)
+    expect(s1.editor.playing).toBe(false)
+  })
+
+  it('moves an assigned control as one edit', () => {
+    s1.editor.loadPreset(SOUNDBANK[0])
+    const original = cutoff()!
+    assign(CUTOFF)
+    expect(cutoff()).toBe(original)
+    turn(original, original + 3, original + 9)
+    expect(cutoff()).toBe(original + 9)
+    expect(s1.editor.edited).toBe(true)
+    s1.editor.undo()
+    expect(cutoff()).toBe(original)
+  })
+
+  it('starts a new edit after a rest', () => {
+    s1.receive(0xb2, CUTOFF, 50)
+    assign(CUTOFF)
+    s1.turnAt(0, 0xb0, KNOB, 51)
+    s1.turnAt(5000, 0xb0, KNOB, 60)
+    s1.editor.undo()
+    expect(cutoff()).toBe(51)
+  })
+
+  it('waits until the knob reaches the value, again after another sound is chosen', () => {
+    s1.receive(0xb2, CUTOFF, 100)
+    assign(CUTOFF)
+    turn(10, 40)
+    expect([cutoff(), s1.editor.waiting]).toEqual([100, { cc: CUTOFF, turn: 'up' }])
+    turn(103, 70)
+    expect([cutoff(), s1.editor.waiting]).toEqual([70, null])
+    s1.receive(0xb2, CUTOFF, 20)
+    turn(75)
+    expect([cutoff(), s1.editor.waiting]).toEqual([20, { cc: CUTOFF, turn: 'down' }])
+  })
+
+  it('remembers assignments, with one knob for each control', async () => {
+    assign(CUTOFF)
+    assign(CUTOFF, KNOB + 1)
+    assign(RESONANCE, KNOB)
+    const { editor } = await connect(storage)
+    expect(editor.controllers.assignments).toEqual([
+      { controller: NAME, channel: 1, cc: KNOB + 1, target: CUTOFF },
+      { controller: NAME, channel: 1, cc: KNOB, target: RESONANCE },
+    ])
+    editor.controllers.remove({ controller: NAME, channel: 1, cc: KNOB })
+    expect(editor.controllers.assignments).toHaveLength(1)
+  })
+
+  it('can be switched off', () => {
+    s1.editor.controllers.setOn(NAME, false)
+    s1.play(0x90, 60, 33)
+    expect(s1.sent).toEqual([])
+  })
+
+  it('leaves no note hanging when it is unplugged', () => {
+    s1.play(0x90, 60, 33)
+    s1.unplugController()
+    expect(s1.sent.at(-1)).toEqual([0x82, 60, 0])
+    expect(s1.editor.link.controllers).toEqual([])
+  })
+
+  it('does not mistake notes played on the S-1 for its transport', () => {
+    s1.editor.togglePlay()
+    s1.receive(0x92, 60, 100)
+    expect(s1.editor.playing).toBe(true)
+    s1.editor.togglePlay()
   })
 })
 
