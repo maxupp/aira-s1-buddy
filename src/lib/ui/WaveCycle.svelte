@@ -1,13 +1,30 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte'
   import { editor } from '../editor.svelte'
   import type { PrmDocument } from '../prm/document'
   import { CHOP_SOURCES, DRAW_LIMIT, getChop, getDraw, setChop, setDraw, type ChopKey } from '../prm/pattern'
+  import { readPreview } from '../s1/preview'
+  import { WavePreview } from '../s1/wavePreview.svelte'
   import DragBars from './DragBars.svelte'
 
   let { pattern }: { pattern: PrmDocument } = $props()
 
   const points = $derived(getDraw(pattern))
   const rows = $derived(CHOP_SOURCES.map(({ key, label }) => ({ key, label, steps: getChop(pattern, key) })))
+
+  const preview = new WavePreview()
+  const spec = $derived(readPreview(pattern))
+
+  // While previewing, feed every edit straight into the looping oscillator.
+  $effect(() => {
+    if (preview.playing) preview.render(spec)
+  })
+  onDestroy(() => preview.stop())
+
+  function togglePreview() {
+    if (preview.playing) preview.stop()
+    else preview.start()
+  }
 
   function paint(changes: [number, number | null][], gesture: symbol) {
     editor.edit((doc) => {
@@ -36,6 +53,12 @@
 <svelte:window onpointerup={() => (chopDrag = null)} />
 
 <div class="cycle">
+  <div class="preview">
+    <button type="button" class="play" aria-pressed={preview.playing} onclick={togglePreview}>
+      {preview.playing ? 'Stop preview' : 'Preview draw and chop'}
+    </button>
+    <p>Approximate preview, not the exact S-1 sound. It sounds the drawn wave through the chop steps; overtone, comb and the Draw Off switch are not modelled.</p>
+  </div>
   <span>Drawn wave</span>
   <DragBars label="Drawn wave" values={points} min={-DRAW_LIMIT} max={DRAW_LIMIT} onpaint={paint} />
   {#each rows as { key, label, steps } (key)}
@@ -62,6 +85,22 @@
     align-items: center;
     gap: 4px 0.75rem;
     font-size: 0.8125rem;
+  }
+  .preview {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem 0.75rem;
+    margin-bottom: 0.4rem;
+  }
+  .preview p {
+    flex: 1 1 14rem;
+    margin: 0;
+    opacity: 0.75;
+  }
+  .play[aria-pressed='true'] {
+    background: var(--signal);
   }
   .chop {
     display: grid;
