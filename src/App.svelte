@@ -3,6 +3,7 @@
   import { editor } from './lib/editor.svelte'
   import type { LinkStatus } from './lib/midi/link.svelte'
   import { PARAMETERS } from './lib/s1/parameters'
+  import DiscardDialog from './lib/ui/DiscardDialog.svelte'
   import ExportPanel from './lib/ui/ExportPanel.svelte'
   import PatternPads from './lib/ui/PatternPads.svelte'
   import PatternSettings from './lib/ui/PatternSettings.svelte'
@@ -34,6 +35,8 @@
 
   function show(next: typeof view) {
     view = next
+    // The keys are not shown there, so held notes could not be let go.
+    if (next === 'pattern') editor.releaseNotes()
     localStorage.setItem(VIEW_KEY, next)
   }
 
@@ -43,6 +46,7 @@
   })
 
   function shortcut(event: KeyboardEvent) {
+    if (editor.leaving) return
     const target = event.target as HTMLElement
     if (event.key === ' ' && !target.matches('button, select, input:not([type=radio]), summary')) {
       event.preventDefault()
@@ -63,7 +67,9 @@
   }
 </script>
 
-<svelte:window onkeydown={shortcut} onbeforeunload={(event) => editor.hasUnsavedWork && event.preventDefault()} />
+<svelte:window onkeydown={shortcut} onbeforeunload={(event) => editor.hasUnsavedWork && event.preventDefault()} onpagehide={() => editor.releaseNotes()} />
+
+<DiscardDialog />
 
 <header>
   <h1>S-1 buddy</h1>
@@ -117,8 +123,14 @@
     <dt>Hold and slide</dt><dd>Play across the on-screen keys</dd>
     <dt>A to K</dt><dd>Play notes in the Sound and Sound bank views</dd>
     <dt>Arrow keys</dt><dd>Step through the sounds shown after choosing one</dd>
+    <dt>Hold keys</dt><dd>Keys keep sounding until pressed again</dd>
     <dt>Comma, period</dt><dd>Octave down or up</dd>
     <dt>⌘Z or Ctrl Z</dt><dd>Undo. Add Shift to redo</dd>
+  </dl>
+  <h2>Changing a sound</h2>
+  <dl>
+    <dt>Original, Edited</dt><dd>Switch between the sound you chose and your changes</dd>
+    <dt>Try a variation</dt><dd>Small random changes. Each press starts again from the same sound, until you change or save it</dd>
   </dl>
   <h2>What the rings mean</h2>
   <dl>

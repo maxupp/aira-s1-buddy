@@ -48,6 +48,12 @@
     }
   }
 
+  function choose(event: MouseEvent, sound: BankSound) {
+    // The mark stays on the edited sound until its changes are discarded.
+    if (editor.edited) event.preventDefault()
+    editor.loadPreset(sound)
+  }
+
   function remove(sound: SavedSound) {
     attempt(() => {
       editor.collection.remove(sound)
@@ -102,7 +108,7 @@
             <div class="row">
               <label>
                 <!-- A click also follows the arrow keys, and works again on the chosen sound to undo tweaks. -->
-                <input type="radio" name="preset" disabled={!connected} checked={editor.preset === sound} onclick={() => editor.loadPreset(sound)} />
+                <input type="radio" name="preset" disabled={!connected} checked={editor.preset === sound} onclick={(event) => choose(event, sound)} />
                 <strong>{sound.name}</strong>
                 <span>{sound.hint}</span>
               </label>

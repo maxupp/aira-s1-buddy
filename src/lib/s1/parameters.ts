@@ -145,8 +145,10 @@ export const PARAMETERS: readonly Parameter[] = [
 ]
 
 export const CC = {
-  modWheel: 1, lfoRate: 3, glideTime: 5, pan: 10, expression: 11, lfoWave: 12, decay: 75, sustain: 30, portamento: 31, hold: 64,
-  resonance: 71, release: 72, attack: 73, cutoff: 74, transpose: 77, voiceMode: 80, delayTime: 90, drawMultiply: 102, lfoSync: 106, draw: 107,
+  modWheel: 1, lfoRate: 3, glideTime: 5, pan: 10, expression: 11, lfoWave: 12, pulseWidth: 15, square: 19, saw: 20, sub: 21, noise: 23,
+  filterEnvelope: 24, filterLfo: 25, decay: 75, sustain: 30, portamento: 31, hold: 64,
+  resonance: 71, release: 72, attack: 73, cutoff: 74, transpose: 77, voiceMode: 80, reverbTime: 89, delayTime: 90,
+  reverbLevel: 91, delayLevel: 92, drawMultiply: 102, lfoSync: 106, draw: 107,
 } as const
 
 const byCc = new Map(PARAMETERS.map((parameter) => [parameter.cc, parameter]))

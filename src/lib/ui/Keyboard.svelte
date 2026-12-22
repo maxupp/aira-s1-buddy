@@ -31,8 +31,8 @@
     const previous = touched
     touched = note
     // The new note starts before the old one ends, so that sliding is legato and can glide.
-    if (note !== null) editor.noteOn(note)
-    if (previous !== null) editor.noteOff(previous)
+    if (note !== null) editor.pressKey(note)
+    if (previous !== null) editor.liftKey(previous)
   }
 
   function noteAt(x: number, y: number): number | null {
@@ -48,7 +48,8 @@
   }
 
   function slide(event: PointerEvent & { currentTarget: HTMLElement }) {
-    if (!event.currentTarget.hasPointerCapture(event.pointerId)) return
+    // With hold on, a slide would leave every key on the way sounding.
+    if (editor.hold || !event.currentTarget.hasPointerCapture(event.pointerId)) return
     // Fast movements jump over keys, so play everything on the way.
     const from = last
     last = { x: event.clientX, y: event.clientY }
@@ -60,7 +61,7 @@
 
   function releaseAll() {
     touched = null
-    editor.releaseNotes()
+    if (!editor.hold) editor.releaseNotes()
   }
 
   function move(by: number) {
@@ -77,7 +78,7 @@
   }
   function keydown(event: KeyboardEvent) {
     const note = event.repeat || disabled ? null : computerNote(event)
-    if (note !== null) editor.noteOn(note)
+    if (note !== null) editor.pressKey(note)
     else if (!event.metaKey && !event.ctrlKey && !(event.target as HTMLElement).matches(TYPING)) {
       if (event.code === 'Comma') move(-1)
       else if (event.code === 'Period') move(1)
@@ -85,7 +86,7 @@
   }
   function keyup(event: KeyboardEvent) {
     const index = COMPUTER_KEYS.indexOf(event.code)
-    if (index >= 0) editor.noteOff(computerLowest + index)
+    if (index >= 0) editor.liftKey(computerLowest + index)
   }
 </script>
 
@@ -95,10 +96,11 @@
   <div class="octaves">
     <button type="button" disabled={shift === -MAX_SHIFT} onclick={() => move(-1)}>Octave down</button>
     <button type="button" disabled={shift === MAX_SHIFT} onclick={() => move(1)}>Octave up</button>
+    <button type="button" aria-pressed={editor.hold} {disabled} title="Keys keep sounding until you press them again." onclick={() => editor.toggleHold()}>Hold keys</button>
   </div>
   <div class="keyboard" role="group" aria-label="Test keyboard" onpointerdown={press} onpointermove={slide} onlostpointercapture={() => touch(null)}>
     {#each keys as { note, name, sharp } (note)}
-      <button type="button" tabindex="-1" class={{ sharp, touched: touched === note }} data-note={note} {disabled} aria-label={name}>{note % OCTAVE === 0 ? name : ''}</button>
+      <button type="button" tabindex="-1" class={{ sharp, touched: editor.held.has(note) }} data-note={note} {disabled} aria-label={name}>{note % OCTAVE === 0 ? name : ''}</button>
     {/each}
   </div>
 </div>
@@ -112,11 +114,11 @@
   .octaves {
     display: grid;
     align-content: center;
-    gap: 0.4rem;
+    gap: 0.3rem;
   }
   .keyboard {
     display: flex;
-    height: 5rem;
+    min-height: 5rem;
     touch-action: none;
     user-select: none;
   }

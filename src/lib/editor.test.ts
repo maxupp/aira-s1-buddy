@@ -105,6 +105,137 @@ it('shows the restored sound after undoing a blank pattern', async () => {
   expect(editor.sound.values[CUTOFF]?.value).toBe(0)
 })
 
+describe('an edited sound', () => {
+  const [first, second] = SOUNDBANK
+  let s1: Awaited<ReturnType<typeof connect>>
+  beforeEach(async () => {
+    s1 = await connect()
+    s1.editor.loadPreset(first)
+  })
+  const cutoff = () => s1.editor.sound.values[CUTOFF]?.value
+  const tweak = () => {
+    const original = cutoff()
+    s1.editor.setValue(CUTOFF, 33)
+    return original
+  }
+
+  it('is one that differs from the sound that was chosen', () => {
+    expect(s1.editor.edited).toBe(false)
+    const original = tweak()
+    expect(s1.editor.edited).toBe(true)
+    s1.editor.setValue(CUTOFF, original!)
+    expect(s1.editor.edited).toBe(false)
+  })
+
+  it('counts knobs turned on the synth, but not performance controls', () => {
+    s1.receive(0xb2, 1, 90)
+    expect(s1.editor.edited).toBe(false)
+    s1.receive(0xb2, CUTOFF, 33)
+    expect(s1.editor.edited).toBe(true)
+  })
+
+  it.each([
+    ['another sound', () => s1.editor.loadPreset(second)],
+    ['the init sound', () => s1.editor.sendInitSound()],
+    ['another pattern', () => s1.editor.selectSlot(3)],
+  ])('asks before %s replaces it', (_, leave) => {
+    tweak()
+    const count = s1.sent.length
+    leave()
+    expect(s1.sent).toHaveLength(count)
+    expect(s1.editor.leaving).not.toBeNull()
+    s1.editor.stay()
+    expect([cutoff(), s1.editor.preset, s1.editor.leaving]).toEqual([33, first, null])
+    leave()
+    s1.editor.discardAndLeave()
+    expect(s1.sent.length).toBeGreaterThan(count)
+    expect(s1.editor.edited).toBe(false)
+    expect(s1.editor.leaving).toBeNull()
+  })
+
+  it('is replaced without asking once it is saved', () => {
+    tweak()
+    s1.editor.saveSound('Mine')
+    s1.editor.loadPreset(second)
+    expect(s1.editor.preset).toBe(second)
+  })
+
+  it('can be compared with the original, on the synth too', () => {
+    const original = tweak()
+    s1.editor.hearOriginal(true)
+    expect(s1.sent.at(-1)).toEqual([0xb2, CUTOFF, original])
+    expect([cutoff(), s1.editor.edited, s1.editor.canSaveSound]).toEqual([original, true, false])
+    s1.editor.hearOriginal(false)
+    expect(s1.sent.at(-1)).toEqual([0xb2, CUTOFF, 33])
+    expect(s1.editor.comparing).toBe(false)
+  })
+
+  it('stays within reach of undo when the original is changed instead', () => {
+    tweak()
+    s1.editor.hearOriginal(true)
+    s1.editor.setValue(RESONANCE, 44)
+    expect(s1.editor.comparing).toBe(false)
+    s1.editor.undo()
+    s1.editor.undo()
+    expect(cutoff()).toBe(33)
+  })
+
+  it('comes back whole when undoing a switch made while hearing the original', () => {
+    tweak()
+    s1.editor.hearOriginal(true)
+    s1.editor.loadPreset(second)
+    s1.editor.discardAndLeave()
+    s1.editor.undo()
+    expect([cutoff(), s1.editor.preset, s1.editor.edited]).toEqual([33, first, true])
+  })
+
+  it('cannot be compared when the original is unknown', async () => {
+    const { editor } = await connect()
+    editor.setValue(CUTOFF, 33)
+    expect([editor.edited, editor.canCompare]).toEqual([true, false])
+  })
+
+  it('tries variations of the same sound, each undone on its own', () => {
+    const before = JSON.stringify(s1.editor.sound.values)
+    const everything = () => 0
+    s1.editor.varySound(everything)
+    const once = JSON.stringify(s1.editor.sound.values)
+    expect(once).not.toBe(before)
+    s1.editor.varySound(() => 0.4)
+    s1.editor.varySound(everything)
+    expect(JSON.stringify(s1.editor.sound.values)).toBe(once)
+    for (let i = 0; i < 3; i++) s1.editor.undo()
+    expect(JSON.stringify(s1.editor.sound.values)).toBe(before)
+    expect(s1.editor.edited).toBe(false)
+  })
+})
+
+describe('keys', () => {
+  const [ON, OFF, NOTE] = [0x92, 0x82, 60]
+
+  it('sound while pressed', async () => {
+    const { editor, sent } = await connect()
+    editor.pressKey(NOTE)
+    editor.liftKey(NOTE)
+    expect(sent.map(([status]) => status)).toEqual([ON, OFF])
+  })
+
+  it('keep sounding with hold on, until pressed again or hold goes off', async () => {
+    const { editor, sent } = await connect()
+    editor.toggleHold()
+    for (const note of [NOTE, NOTE + 4]) {
+      editor.pressKey(note)
+      editor.liftKey(note)
+    }
+    expect([...editor.held]).toEqual([NOTE, NOTE + 4])
+    editor.pressKey(NOTE)
+    expect([...editor.held]).toEqual([NOTE + 4])
+    editor.toggleHold()
+    expect(editor.held.size).toBe(0)
+    expect(sent.at(-1)?.slice(0, 2)).toEqual([OFF, NOTE + 4])
+  })
+})
+
 describe('playing on the S-1', () => {
   const START = 0xfa
   const STOP = 0xfc
@@ -191,7 +322,8 @@ describe('sound bank', () => {
     expect(JSON.stringify(editor.sound.values)).not.toBe(before)
     editor.undo()
     expect(JSON.stringify(editor.sound.values)).toBe(before)
-    expect(editor.preset).toBeNull()
+    expect(editor.preset).toBe(first)
+    expect(editor.edited).toBe(false)
   })
 
   it('keeps the demo running while sounds change, then ends every note', async () => {
