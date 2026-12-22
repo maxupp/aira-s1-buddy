@@ -7,6 +7,7 @@ import { loadLibrary, saveLibrary } from './prm/library'
 import { slotFromFileName } from './prm/slots'
 import type { PlaybackEvent } from './s1/playback'
 import { Player } from './s1/player.svelte'
+import { initSound, initValue } from './s1/init'
 import { applyLive, patternValues, soundFromPattern, storeLiveSound, unknownSound, withBackup } from './s1/sound'
 
 const SETTINGS_KEY = 's1-buddy.settings'
@@ -14,10 +15,8 @@ const DEFAULT_CHANNELS = { synth: 3, program: 16 }
 const VELOCITY = 100
 const UNDO_LIMIT = 200
 
-interface Snapshot {
-  slot: number
-  doc: PrmDocument | undefined
-}
+type CcValue = [cc: number, value: number]
+type Snapshot = { slot: number; doc: PrmDocument | undefined } | { sound: CcValue[] }
 
 function loadChannels(): typeof DEFAULT_CHANNELS {
   const valid = (n: unknown): n is number => Number.isInteger(n) && Number(n) >= 1 && Number(n) <= 16
@@ -45,6 +44,8 @@ class Editor {
   sound = $state(unknownSound())
   slot = $state<number | null>(null)
   playing = $state(false)
+  /** The control moved last, on either side. */
+  touched = $state<number | null>(null)
   patterns = $state.raw(new Map<number, PrmDocument>())
   importProblems = $state<string[]>([])
   clipboard = $state.raw<PrmDocument | null>(null)
@@ -81,11 +82,19 @@ class Editor {
   }
 
   undo(): void {
-    this.#undo = this.#step(this.#undo, (snapshot) => (this.#redo = [...this.#redo, snapshot]))
+    const snapshot = this.#undo.at(-1)
+    if (!snapshot) return
+    this.#undo = this.#undo.slice(0, -1)
+    this.#redo = [...this.#redo, this.#current(snapshot)]
+    this.#apply(snapshot)
   }
 
   redo(): void {
-    this.#redo = this.#step(this.#redo, (snapshot) => (this.#undo = [...this.#undo, snapshot]))
+    const snapshot = this.#redo.at(-1)
+    if (!snapshot) return
+    this.#redo = this.#redo.slice(0, -1)
+    this.#undo = [...this.#undo, this.#current(snapshot)]
+    this.#apply(snapshot)
   }
 
   copyPattern(): void {
@@ -138,10 +147,27 @@ class Editor {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(this.channels))
   }
 
-  setValue(cc: number, value: number): void {
+  setValue(cc: number, value: number, gesture?: symbol): void {
+    this.touched = cc
+    this.setValues([[cc, value]], gesture)
+  }
+
+  /** Changes the synth's current sound. Changes that share a gesture undo together. */
+  setValues(values: CcValue[], gesture?: symbol): void {
     if (this.link.status !== 'connected') return
-    this.link.send(encode.cc(this.channels.synth, cc, value))
-    applyLive(this.sound, cc, value)
+    this.#record(this.#currentSound(values), gesture)
+    this.#sendValues(values)
+  }
+
+  resetValues(ccs: readonly number[]): void {
+    this.setValues(ccs.map((cc) => [cc, initValue(cc, this.sound)]))
+    this.touched = ccs.length === 1 ? ccs[0] : null
+  }
+
+  /** Puts the synth on the init sound, so that both sides match without a backup. Patterns stay as they are. */
+  sendInitSound(): void {
+    this.setValues(initSound(this.pattern && this.sound.delaySynced))
+    this.touched = null
   }
 
   selectSlot(slot: number): void {
@@ -151,9 +177,7 @@ class Editor {
 
   /** Overwrites the synth's current sound settings with the ones shown. */
   sendSound(): void {
-    const values = patternValues(this.sound)
-    this.link.sendSpaced(values.map(([cc, value]) => encode.cc(this.channels.synth, cc, value)))
-    for (const [cc, value] of values) applyLive(this.sound, cc, value)
+    this.#sendValues(patternValues(this.sound))
   }
 
   togglePreview(): void {
@@ -242,11 +266,7 @@ class Editor {
   }
 
   #replace(slot: number, doc: PrmDocument, gesture?: symbol): void {
-    if (!gesture || gesture !== this.#gesture) {
-      this.#undo = [...this.#undo, { slot, doc: this.patterns.get(slot) }].slice(-UNDO_LIMIT)
-    }
-    this.#gesture = gesture
-    this.#redo = []
+    this.#record({ slot, doc: this.patterns.get(slot) }, gesture)
     this.#setPattern(slot, doc)
   }
 
@@ -256,15 +276,54 @@ class Editor {
     this.#showSlot(this.slot)
   }
 
-  /** Applies the newest snapshot of one history and hands the current state to the other. */
-  #step(history: Snapshot[], keep: (snapshot: Snapshot) => void): Snapshot[] {
-    const snapshot = history.at(-1)
-    if (!snapshot) return history
-    keep({ slot: snapshot.slot, doc: this.patterns.get(snapshot.slot) })
+  /** Remembers how things were before a change. */
+  #record(before: Snapshot, gesture?: symbol): void {
+    const continues = gesture !== undefined && gesture === this.#gesture
+    // A sound that was not known before cannot be brought back.
+    const restorable = !('sound' in before) || before.sound.length > 0
+    if (!continues && restorable) this.#undo = [...this.#undo, before].slice(-UNDO_LIMIT)
+    this.#gesture = gesture
+    this.#redo = []
+  }
+
+  #currentSound(values: CcValue[]): Snapshot {
+    return {
+      sound: values.flatMap(([cc]): CcValue[] => {
+        const known = this.sound.values[cc]
+        return known ? [[cc, known.value]] : []
+      }),
+    }
+  }
+
+  /** The present state of whatever a snapshot would change. */
+  #current(snapshot: Snapshot): Snapshot {
+    return 'sound' in snapshot ? this.#currentSound(snapshot.sound) : { slot: snapshot.slot, doc: this.patterns.get(snapshot.slot) }
+  }
+
+  #apply(snapshot: Snapshot): void {
     this.#gesture = undefined
+    if ('sound' in snapshot) {
+      this.#sendValues(snapshot.sound)
+      this.touched = snapshot.sound.length === 1 ? snapshot.sound[0][0] : null
+      return
+    }
     this.#setPattern(snapshot.slot, snapshot.doc)
     if (this.slot !== snapshot.slot) this.selectSlot(snapshot.slot)
-    return history.slice(0, -1)
+    else if (snapshot.doc) this.sound = withBackup(this.sound, snapshot.doc)
+  }
+
+  #sendValues(values: CcValue[]): void {
+    this.link.sendSpaced(values.map(([cc, value]) => encode.cc(this.channels.synth, cc, value)))
+    for (const [cc, value] of values) applyLive(this.sound, cc, value)
+  }
+
+  /** Sound changes belong to the pattern they were made on, so they cannot be undone after leaving it. */
+  #forgetSoundHistory(): void {
+    const isPattern = (snapshot: Snapshot) => !('sound' in snapshot)
+    this.#undo = this.#undo.filter(isPattern)
+    this.#redo = this.#redo.filter(isPattern)
+    this.#gesture = undefined
+    this.touched = null
   }
 
   #encodeEvent(event: PlaybackEvent): number[] {
@@ -293,7 +352,7 @@ class Editor {
   #receive(message: MidiMessage): void {
     switch (message.type) {
       case 'cc':
-        if (message.channel === this.channels.synth) applyLive(this.sound, message.cc, message.value)
+        if (message.channel === this.channels.synth && applyLive(this.sound, message.cc, message.value)) this.touched = message.cc
         break
       case 'program':
         if (message.channel === this.channels.program && message.program < 64) this.#showSlot(message.program)
@@ -305,6 +364,7 @@ class Editor {
   }
 
   #showSlot(slot: number): void {
+    this.#forgetSoundHistory()
     this.slot = slot
     this.sound = this.pattern ? soundFromPattern(this.pattern) : unknownSound()
   }
@@ -312,6 +372,7 @@ class Editor {
   /** The synth may have changed while it was away, so nothing shown can be trusted. */
   #forgetSound(): void {
     this.#held.clear()
+    this.#forgetSoundHistory()
     this.player.stop()
     this.playing = false
     this.slot = null

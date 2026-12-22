@@ -1,13 +1,21 @@
 <script lang="ts">
   import { onDestroy } from 'svelte'
   import { editor } from '../editor.svelte'
-  import type { PrmDocument } from '../prm/document'
+  import { blankPatternText } from '../prm/blank'
+  import { PrmDocument } from '../prm/document'
   import { CHOP_SOURCES, DRAW_LIMIT, getChop, getDraw, setChop, setDraw, type ChopKey } from '../prm/pattern'
   import { readPreview } from '../s1/preview'
   import { WavePreview } from '../s1/wavePreview.svelte'
   import DragBars from './DragBars.svelte'
 
   let { pattern }: { pattern: PrmDocument } = $props()
+
+  const INIT = PrmDocument.parse(blankPatternText())
+  const resetWave = () => editor.edit((doc) => setDraw(doc, getDraw(INIT)))
+  const resetChop = () =>
+    editor.edit((doc) => {
+      for (const { key } of CHOP_SOURCES) setChop(doc, key, getChop(INIT, key))
+    })
 
   const points = $derived(getDraw(pattern))
   const rows = $derived(CHOP_SOURCES.map(({ key, label }) => ({ key, label, steps: getChop(pattern, key) })))
@@ -57,6 +65,8 @@
     <button type="button" class="play" aria-pressed={preview.playing} onclick={togglePreview}>
       {preview.playing ? 'Stop preview' : 'Preview draw and chop'}
     </button>
+    <button type="button" onclick={resetWave}>Reset wave</button>
+    <button type="button" onclick={resetChop}>Reset chop</button>
     <p>Approximate preview, not the exact S-1 sound. It sounds the drawn wave through the chop steps; overtone, comb and the Draw Off switch are not modelled.</p>
   </div>
   <span>Drawn wave</span>
@@ -83,24 +93,26 @@
     display: grid;
     grid-template-columns: auto minmax(12rem, 1fr);
     align-items: center;
-    gap: 4px 0.75rem;
+    gap: 5px 0.9rem;
     font-size: 0.8125rem;
+  }
+  .cycle > span {
+    color: var(--muted);
   }
   .preview {
     grid-column: 1 / -1;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.4rem 0.75rem;
+    gap: 0.4rem 0.6rem;
     margin-bottom: 0.4rem;
   }
   .preview p {
     flex: 1 1 14rem;
-    margin: 0;
-    opacity: 0.75;
+    color: var(--muted);
   }
   .play[aria-pressed='true'] {
-    background: var(--signal);
+    background: var(--source);
   }
   .chop {
     display: grid;
@@ -108,13 +120,13 @@
     height: 1.6rem;
     touch-action: none;
   }
-  button {
+  .chop button {
     margin: 0 5%;
     padding: 0;
-    border-radius: 0;
-    background: transparent;
+    border-radius: 4px;
+    background: var(--well);
   }
-  button[aria-pressed='true'] {
-    background: var(--ink);
+  .chop button[aria-pressed='true'] {
+    background: var(--role);
   }
 </style>

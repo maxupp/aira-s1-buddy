@@ -1,45 +1,58 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
-  import { PARAMETERS, type SectionId } from '../s1/parameters'
-  import Control from './Control.svelte'
+  import { editor } from '../editor.svelte'
 
-  let { id, title, children }: { id: SectionId; title: string; children?: Snippet } = $props()
-
-  const controls = $derived(PARAMETERS.filter((p) => p.section === id))
-  const faders = $derived(controls.filter((p) => p.kind === 'fader'))
-  const choices = $derived(controls.filter((p) => p.kind !== 'fader'))
+  interface Props {
+    title: string
+    /** Grid area, and the colour of its controls. */
+    area: string
+    role: 'mod' | 'source' | 'filter' | 'env' | 'fx' | 'text'
+    /** Controls that Reset puts back. */
+    ccs: readonly number[]
+    children: Snippet
+  }
+  let { title, area, role, ccs, children }: Props = $props()
 </script>
 
-<section aria-labelledby="{id}-title">
-  <h2 id="{id}-title">{title}</h2>
-  {@render children?.()}
-  <div class="faders">
-    {#each faders as parameter (parameter.cc)}<Control {parameter} />{/each}
-  </div>
-  <div class="choices">
-    {#each choices as parameter (parameter.cc)}<Control {parameter} />{/each}
-  </div>
+<section style:grid-area={area} style:--role="var(--{role})" aria-labelledby="{area}-title">
+  <header>
+    <h2 id="{area}-title">{title}</h2>
+    <button type="button" disabled={editor.link.status !== 'connected'} aria-label="Reset {title}" onclick={() => editor.resetValues(ccs)}>Reset</button>
+  </header>
+  {@render children()}
 </section>
 
 <style>
   section {
-    flex: 1 1 auto;
-    padding: 0.9rem 1.1rem 1.2rem;
-    border-right: 2px solid var(--groove);
-    border-bottom: 2px solid var(--groove);
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+    min-width: 0;
+    padding: 0.6rem 0.9rem 0.9rem;
+    background: var(--panel);
+  }
+  header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
   }
   h2 {
-    margin: 0 0 0.75rem;
-    font-size: 1.125rem;
+    color: var(--role);
   }
-  .faders,
-  .choices {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.9rem 0.5rem;
+  button {
+    padding: 0.05rem 0.4rem;
+    background: transparent;
+    color: var(--muted);
+    font-size: 0.75rem;
+    opacity: 0;
   }
-  .choices {
-    gap: 0.7rem 1.1rem;
-    margin-top: 0.9rem;
+  section:hover button:enabled,
+  button:focus-visible {
+    opacity: 1;
+  }
+  @media (hover: none) {
+    button:enabled {
+      opacity: 1;
+    }
   }
 </style>

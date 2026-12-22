@@ -58,15 +58,12 @@
 
 <style>
   section {
-    /* Docked, so the first edit does not push the page away under the pointer. */
-    position: sticky;
-    bottom: 0;
-    z-index: 2;
-    max-height: 50vh;
+    max-height: 45vh;
     overflow-y: auto;
-    padding: 0.4rem 1.1rem;
-    border-top: 6px solid var(--signal);
-    background: var(--pale);
+    padding: 0.5rem 0.9rem;
+    border-radius: 8px;
+    background: var(--panel);
+    font-size: 0.875rem;
   }
   .bar {
     display: flex;
@@ -74,17 +71,26 @@
     align-items: center;
     gap: 0.4rem 1rem;
   }
-  summary {
-    font-size: 0.875rem;
-    cursor: pointer;
+  .bar h2::before {
+    content: '';
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    margin-right: 0.5rem;
+    border-radius: 50%;
+    background: var(--filter);
   }
-  h2 {
-    margin: 0;
-    font-size: 1.125rem;
+  summary {
+    color: var(--muted);
+    font-size: 0.8125rem;
+    cursor: pointer;
   }
   p,
   ol {
     max-width: 44rem;
     margin: 0.4rem 0;
+  }
+  [role='alert'] {
+    color: var(--alert);
   }
 </style>

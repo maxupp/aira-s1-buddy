@@ -105,22 +105,23 @@
     display: block;
     width: 100%;
     height: 9rem;
-    background: var(--ink);
+    border-radius: 8px;
+    background: var(--well);
     cursor: crosshair;
     touch-action: none;
   }
   line {
-    stroke: #4a5a62;
+    stroke: var(--line);
     stroke-width: 1;
     vector-effect: non-scaling-stroke;
   }
   rect {
-    fill: var(--signal);
+    fill: var(--role);
   }
   .cursor {
     fill: none;
   }
   svg:focus-visible .cursor {
-    fill: #4a5a62;
+    fill: var(--raised);
   }
 </style>

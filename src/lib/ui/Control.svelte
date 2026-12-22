@@ -1,42 +1,78 @@
 <script lang="ts">
   import { editor } from '../editor.svelte'
-  import { CC, CC_MAX, DELAY_SYNC_TIMES, LFO_SYNC_RATES, type Parameter } from '../s1/parameters'
+  import { initValue } from '../s1/init'
+  import { CC, CC_MAX, findParameter } from '../s1/parameters'
   import Choice from './Choice.svelte'
-  import Fader from './Fader.svelte'
+  import { formatFor, syncLabels } from './format'
+  import Knob from './Knob.svelte'
 
-  let { parameter }: { parameter: Parameter } = $props()
+  interface Props {
+    cc: number
+    small?: boolean
+    /** Has no effect with the current settings, but can still be prepared. */
+    idle?: boolean
+  }
+  let { cc, small = false, idle = false }: Props = $props()
 
-  const known = $derived(editor.sound.values[parameter.cc])
+  const LFO_WAVES = [
+    'M1 10L10 2V10L19 2V10',
+    'M1 2L10 10V2L19 10V2',
+    'M1 10L6 2L14 10L19 2',
+    'M1 10V2H7V10H13V2H19V10',
+    'M1 7H5V3H9V10H13V5H17V8H19',
+    'M1 6L3 2L5 9L7 4L9 11L11 3L13 8L15 1L17 10L19 5',
+  ]
+
+  const parameter = $derived(findParameter(cc)!)
+  const known = $derived(editor.sound.values[cc])
   const disabled = $derived(editor.link.status !== 'connected')
-  /** Synced times are picked from a list, so the fader steps through its entries. */
-  const syncLabels = $derived.by(() => {
-    if (parameter.cc === CC.lfoRate && editor.sound.values[CC.lfoSync]?.value) return LFO_SYNC_RATES
-    if (parameter.cc === CC.delayTime && editor.sound.delaySynced) return DELAY_SYNC_TIMES
-    return undefined
-  })
-  const send = (value: number) => editor.setValue(parameter.cc, value)
-  const format = (value: number) =>
-    syncLabels ? syncLabels[Math.min(value, syncLabels.length - 1)] : (parameter.format?.(value) ?? String(value))
+  const list = $derived(syncLabels(cc, editor.sound))
+  const reset = () => editor.resetValues([cc])
 </script>
 
-{#if parameter.kind === 'fader'}
-  <Fader
-    label={parameter.label}
-    min={parameter.ccRange?.[0]}
-    max={syncLabels ? syncLabels.length - 1 : parameter.ccRange?.[1]}
-    {known}
-    {format}
-    {disabled}
-    onchange={send}
-  />
-{:else if parameter.kind === 'switch'}
-  <Choice
-    label={parameter.label}
-    options={['Off', 'On']}
-    known={known && { ...known, value: known.value > 0 ? 1 : 0 }}
-    {disabled}
-    onchange={(index) => send(index * CC_MAX)}
-  />
-{:else}
-  <Choice label={parameter.label} options={parameter.options ?? []} {known} {disabled} onchange={send} />
-{/if}
+<div class={{ idle }}>
+  {#if parameter.kind === 'fader'}
+    <Knob
+      label={parameter.label}
+      min={parameter.ccRange?.[0]}
+      max={list ? list.length - 1 : parameter.ccRange?.[1]}
+      {known}
+      initial={initValue(cc, editor.sound)}
+      bipolar={parameter.bipolar}
+      {small}
+      format={formatFor(parameter, editor.sound)}
+      {disabled}
+      onchange={(value, gesture) => editor.setValue(cc, value, gesture)}
+      onreset={reset}
+    />
+  {:else if parameter.kind === 'switch'}
+    <Choice
+      label={parameter.label}
+      options={['Off', 'On']}
+      known={known && { ...known, value: known.value > 0 ? 1 : 0 }}
+      {disabled}
+      onchange={(index) => editor.setValue(cc, index * CC_MAX)}
+      onreset={reset}
+    />
+  {:else}
+    <Choice
+      label={parameter.label}
+      options={parameter.options ?? []}
+      glyphs={cc === CC.lfoWave ? LFO_WAVES : undefined}
+      {known}
+      {disabled}
+      onchange={(index) => editor.setValue(cc, index)}
+      onreset={reset}
+    />
+  {/if}
+</div>
+
+<style>
+  .idle {
+    opacity: 0.5;
+  }
+  .idle:hover,
+  .idle:focus-within {
+    opacity: 1;
+  }
+</style>

@@ -8,6 +8,7 @@
     setLaneTick, tieStep, toggleNote, widenDown, widenUp, writeStep, type Lane, type StepContent,
   } from '../prm/sequence'
   import { PARAMETERS } from '../s1/parameters'
+  import { SECTION_NAMES } from './format'
   import { isSharp, noteName } from './notes'
   import DragBars from './DragBars.svelte'
 
@@ -36,7 +37,6 @@
   const laneStart = $derived(page * PAGE * MOTION_TICKS)
   const laneValues = $derived(getLane(pattern, lane).slice(laneStart, laneStart + PAGE * MOTION_TICKS))
   const usedCcs = $derived(Array.from({ length: MOTION_LANES }, (_, i) => laneCc(pattern, i)))
-  const sectionNames = { lfo: 'LFO', osc: 'Oscillator', wave: 'Draw and chop', filter: 'Filter', env: 'Envelope', voice: 'Voice', fx: 'Effects', perform: 'Performance' }
 
   function select(step: number) {
     selected = step
@@ -154,7 +154,7 @@
       <select value={cc ?? -1} onchange={(e) => assign(Number(e.currentTarget.value))}>
         <option value={-1}>Nothing</option>
         {#each motionTargets as target (target.cc)}
-          <option value={target.cc} disabled={target.cc !== cc && usedCcs.includes(target.cc)}>{sectionNames[target.section]}: {target.label}</option>
+          <option value={target.cc} disabled={target.cc !== cc && usedCcs.includes(target.cc)}>{SECTION_NAMES[target.section]}: {target.label}</option>
         {/each}
       </select>
     </label>
@@ -175,91 +175,115 @@
     align-items: center;
     gap: 0.5rem 0.75rem;
     margin-bottom: 0.6rem;
+    font-size: 0.8125rem;
   }
   .play[aria-pressed='true'] {
-    background: var(--signal);
+    background: var(--source);
   }
   .pages {
     display: flex;
     gap: 2px;
+    padding: 2px;
+    border-radius: 7px;
+    background: var(--well);
   }
-  .pages [aria-pressed='true'] {
-    background: var(--ink);
-    color: var(--pale);
+  .pages button:not([aria-pressed='true']) {
+    background: transparent;
+    color: var(--muted);
   }
   h3 {
     margin: 1rem 0 0.5rem;
-    font-size: 1rem;
+    font-size: 0.875rem;
+    font-weight: 600;
   }
   p {
     margin: 0 0 0.6rem;
+    color: var(--muted);
+    font-size: 0.875rem;
+  }
+  label {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+  }
+  label,
+  .bar > span {
+    color: var(--muted);
+  }
+  label > * {
+    color: var(--text);
   }
   input {
     width: 4.5rem;
-    padding: 0.3rem;
-    border: 1px solid var(--ink);
-    border-radius: 2px;
-    background: var(--pale);
-    color: inherit;
-    font: inherit;
   }
   strong {
     min-width: 2.5rem;
   }
   .scroll {
     overflow-x: auto;
+    border-radius: 8px;
+    background: var(--well);
   }
   .roll {
     display: grid;
     grid-template-columns: 2.6rem repeat(16, minmax(1.6rem, 1fr));
     min-width: 30rem;
-    font-size: 0.75rem;
-    line-height: 0.9rem;
+    font-size: 0.6875rem;
+    line-height: 0.95rem;
   }
   .roll span {
-    opacity: 0.75;
+    padding-left: 0.5rem;
+    color: var(--muted);
   }
   .roll .c {
-    font-weight: 700;
-    opacity: 1;
+    color: var(--text);
+    font-weight: 600;
   }
   .roll button {
-    height: 0.9rem;
+    height: 0.95rem;
     padding: 0;
     border: 0;
-    border-right: 1px solid var(--groove);
-    border-bottom: 1px solid var(--groove);
+    border-right: 1px solid var(--well);
+    border-bottom: 1px solid var(--well);
     border-radius: 0;
+    background: #323847;
     font-size: 0.75rem;
     line-height: 1;
   }
-  .roll .beat {
-    border-left: 2px solid var(--ink);
-  }
   .roll .sharp {
-    background: #d5dcdf;
+    background: var(--panel);
+  }
+  .roll .beat {
+    border-left: 2px solid var(--track);
   }
   .roll .outside {
     opacity: 0.4;
   }
+  .roll button:hover {
+    background: var(--track);
+  }
+  .roll .now {
+    background: #4b4a5f;
+  }
   .roll button[aria-pressed='true'] {
-    background: var(--lamp);
+    border-radius: 3px;
+    background: var(--source);
   }
   .roll .number {
     height: 1.6rem;
+    background: transparent;
+    color: var(--muted);
   }
   .roll .filled {
-    box-shadow: inset 0 -3px 0 var(--lamp);
+    box-shadow: inset 0 -2px 0 var(--source);
+    color: var(--text);
   }
   .roll .number[aria-pressed='true'] {
-    background: var(--ink);
-    color: var(--pale);
-  }
-  .roll .now {
-    background: #f6dc9c;
+    background: var(--text);
+    color: var(--well);
   }
   .roll .number.now {
-    background: var(--signal);
-    color: var(--ink);
+    background: var(--mod);
+    color: var(--well);
   }
 </style>
