@@ -27,7 +27,15 @@
 
 {#if editor.changed.length || problem}
   <section aria-labelledby="export-title">
-    <h2 id="export-title">Changed: {names}</h2>
+    <div class="bar">
+      <h2 id="export-title">Changed: {names}</h2>
+      {#if pickFolder}
+        <button type="button" disabled={!editor.changed.length} onclick={save}>{written ? 'Save again' : 'Save changed patterns'}</button>
+      {:else}
+        <span>Saving needs Chrome or Edge.</span>
+      {/if}
+      {#if written}<button type="button" onclick={restored}>The S-1 shows dOnE</button>{/if}
+    </div>
     {#if written}
       <p>Saved {written} {written === 1 ? 'pattern' : 'patterns'}. If you saved to the S-1’s drive:</p>
       <ol>
@@ -35,17 +43,14 @@
         <li>Press HOLD on the S-1 and wait for “dOnE”.</li>
         <li>Turn the S-1 off, then on again.</li>
       </ol>
-      <button type="button" onclick={restored}>The S-1 shows dOnE</button>
     {:else}
-      <p>
-        To load these into the S-1, turn it on while holding PLAY, wait for its drive to appear, then save into the drive’s RESTORE
-        folder. Restoring replaces these patterns on the synth and leaves the others alone.
-      </p>
-    {/if}
-    {#if pickFolder}
-      <button type="button" disabled={!editor.changed.length} onclick={save}>{written ? 'Save again' : 'Save changed patterns'}</button>
-    {:else}
-      <p>Saving needs Chrome or Edge.</p>
+      <details>
+        <summary>How to load these into the S-1</summary>
+        <p>
+          Turn the S-1 on while holding PLAY, wait for its drive to appear, then save into the drive’s RESTORE folder. Restoring
+          replaces these patterns on the synth and leaves the others alone.
+        </p>
+      </details>
     {/if}
     {#if problem}<p role="alert">{problem}</p>{/if}
   </section>
@@ -59,17 +64,27 @@
     z-index: 2;
     max-height: 50vh;
     overflow-y: auto;
-    padding: 0.7rem 1.1rem;
+    padding: 0.4rem 1.1rem;
     border-top: 6px solid var(--signal);
     background: var(--pale);
   }
+  .bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem 1rem;
+  }
+  summary {
+    font-size: 0.875rem;
+    cursor: pointer;
+  }
   h2 {
-    margin: 0 0 0.4rem;
+    margin: 0;
     font-size: 1.125rem;
   }
   p,
   ol {
     max-width: 44rem;
-    margin: 0 0 0.6rem;
+    margin: 0.4rem 0;
   }
 </style>

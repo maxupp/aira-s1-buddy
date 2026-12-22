@@ -5,6 +5,8 @@ import { PrmDocument } from './prm/document'
 import { writePatterns } from './prm/export'
 import { loadLibrary, saveLibrary } from './prm/library'
 import { slotFromFileName } from './prm/slots'
+import type { PlaybackEvent } from './s1/playback'
+import { Player } from './s1/player.svelte'
 import { applyLive, patternValues, soundFromPattern, storeLiveSound, unknownSound, withBackup } from './s1/sound'
 
 const SETTINGS_KEY = 's1-buddy.settings'
@@ -33,6 +35,12 @@ function loadChannels(): typeof DEFAULT_CHANNELS {
 
 class Editor {
   readonly link = new S1Link((message) => this.#receive(message), () => this.#forgetSound())
+  /** Plays the edited pattern from the browser, using the S-1 as the sound source. */
+  readonly player = new Player({
+    pattern: () => this.pattern,
+    send: (event, time) => this.link.send(this.#encodeEvent(event), time),
+    finished: (movedCcs, bent, time) => this.#settleMotion(movedCcs, bent, time),
+  })
   channels = $state(loadChannels())
   sound = $state(unknownSound())
   slot = $state<number | null>(null)
@@ -125,6 +133,7 @@ class Editor {
 
   setChannel(kind: keyof typeof DEFAULT_CHANNELS, channel: number): void {
     this.releaseNotes()
+    this.player.stop()
     this.channels[kind] = channel
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(this.channels))
   }
@@ -147,7 +156,17 @@ class Editor {
     for (const [cc, value] of values) applyLive(this.sound, cc, value)
   }
 
+  togglePreview(): void {
+    if (this.player.playing) {
+      this.player.stop()
+      return
+    }
+    if (this.playing) this.togglePlay()
+    this.player.start()
+  }
+
   togglePlay(): void {
+    this.player.stop()
     this.link.send(this.playing ? encode.stop() : encode.start())
     this.playing = !this.playing
   }
@@ -248,6 +267,29 @@ class Editor {
     return history.slice(0, -1)
   }
 
+  #encodeEvent(event: PlaybackEvent): number[] {
+    const { synth } = this.channels
+    switch (event.type) {
+      case 'on':
+        return encode.noteOn(synth, event.note, event.velocity)
+      case 'off':
+        return encode.noteOff(synth, event.note)
+      case 'cc':
+        return encode.cc(synth, event.cc, event.value)
+      case 'bend':
+        return encode.bend(synth, event.value)
+    }
+  }
+
+  /** Motion leaves its controls wherever it stopped, so put them back where the editor shows them. */
+  #settleMotion(movedCcs: ReadonlySet<number>, bent: boolean, time: number): void {
+    for (const cc of movedCcs) {
+      const known = this.sound.values[cc]
+      if (known) this.link.send(encode.cc(this.channels.synth, cc, known.value), time)
+    }
+    if (bent) this.link.send(encode.bend(this.channels.synth, 0), time)
+  }
+
   #receive(message: MidiMessage): void {
     switch (message.type) {
       case 'cc':
@@ -258,6 +300,7 @@ class Editor {
         break
       default:
         this.playing = message.type === 'start'
+        if (this.playing) this.player.stop()
     }
   }
 
@@ -269,6 +312,7 @@ class Editor {
   /** The synth may have changed while it was away, so nothing shown can be trusted. */
   #forgetSound(): void {
     this.#held.clear()
+    this.player.stop()
     this.playing = false
     this.slot = null
     this.sound = unknownSound()

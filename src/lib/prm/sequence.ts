@@ -33,6 +33,28 @@ export function writeStep(doc: PrmDocument, step: number, content: StepContent):
   content.motion.forEach((motion, i) => setMotion(doc, step, i + 1, motion))
 }
 
+const OCTAVE = 12
+const HIGHEST_NOTE = 127
+const DEFAULT_SPAN = { low: 48, high: 71 }
+
+export interface NoteSpan {
+  low: number
+  high: number
+}
+
+/** Whole octaves that contain every note of the pattern, two at least. */
+export function noteSpan(doc: PrmDocument): NoteSpan {
+  const notes = allSteps.flatMap((step) => getStep(doc, step).notes.flatMap((slot) => slot?.note ?? []))
+  if (!notes.length) return DEFAULT_SPAN
+  const high = Math.min(HIGHEST_NOTE, Math.floor(Math.max(...notes) / OCTAVE) * OCTAVE + OCTAVE - 1)
+  const low = Math.floor(Math.min(...notes) / OCTAVE) * OCTAVE
+  return high - low < OCTAVE ? { low: Math.max(0, low - OCTAVE), high } : { low, high }
+}
+
+export const widenDown = ({ low, high }: NoteSpan): NoteSpan => ({ low: Math.max(0, low - OCTAVE), high })
+export const widenUp = ({ low, high }: NoteSpan): NoteSpan => ({ low, high: Math.min(HIGHEST_NOTE, high + OCTAVE) })
+export const joinSpans = (a: NoteSpan, b: NoteSpan): NoteSpan => ({ low: Math.min(a.low, b.low), high: Math.max(a.high, b.high) })
+
 /** Adds the note, or removes it if the step already has it. Returns false when all four slots are taken. */
 export function toggleNote(doc: PrmDocument, step: number, note: number): boolean {
   const content = getStep(doc, step)

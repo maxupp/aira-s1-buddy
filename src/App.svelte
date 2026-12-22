@@ -67,24 +67,23 @@
   <div class="patterns">
     <div class="toolbar">
       <h2>{editor.slot === null ? 'Choose a pattern' : `Pattern ${slotName(editor.slot)}`}</h2>
-      <button type="button" disabled={!connected} onclick={() => editor.togglePlay()}>{editor.playing ? 'Stop' : 'Play'}</button>
+      <button type="button" disabled={!connected} onclick={() => editor.togglePlay()}>{editor.playing ? 'Stop S-1' : 'Play on S-1'}</button>
       <button type="button" disabled={!editor.canSendSound} onclick={() => editor.sendSound()}>Send sound to S-1</button>
       <label class="file">
         Open backup folder
         <input type="file" webkitdirectory multiple onchange={openFolder} />
       </label>
-      {#if editor.patterns.size}<span>{editor.patterns.size} patterns loaded</span>{/if}
+      {#if editor.patterns.size}<span>{editor.patterns.size} {editor.patterns.size === 1 ? 'pattern' : 'patterns'} loaded</span>{/if}
     </div>
     {#each editor.importProblems as problem (problem)}<p class="problem" role="alert">{problem}</p>{/each}
-    {#if editor.slot !== null && !editor.pattern}
-      <p class="legend">
-        The S-1 can’t send this pattern’s settings over MIDI. Open a backup folder that contains it to fill in the controls.
-      </p>
-    {/if}
     <PatternPads />
     <p class="legend">
+      {#if editor.slot !== null && !editor.pattern}
+        The S-1 can’t send this pattern’s settings over MIDI. Open a backup folder that contains it to fill in the controls.
+      {:else}
       <span class="live">Red</span> settings match the synth. <span class="backup">Blue-green</span> ones come from the backup and
       may be out of date. A dash means not known yet: move that control on either side to sync it.
+      {/if}
     </p>
   </div>
 
@@ -201,6 +200,8 @@
   }
   .legend {
     max-width: 48rem;
+    /* Two lines, so switching text does not move the controls below. */
+    min-height: 2.8em;
     margin: 0.75rem 0 0;
     font-size: 0.875rem;
   }

@@ -4,8 +4,8 @@
   import type { PrmDocument } from '../prm/document'
   import { getStep, MOTION_LANES, setStep, MOTION_TICKS, STEP_COUNT, SUBSTEP_PATTERNS, type Step } from '../prm/pattern'
   import {
-    assignLane, clearLane, clearNotes, clearStep, doubleLength, getLane, insertStep, laneCc, patternLength, readStep,
-    setLaneTick, tieStep, toggleNote, writeStep, type Lane, type StepContent,
+    assignLane, clearLane, clearNotes, clearStep, doubleLength, getLane, insertStep, joinSpans, laneCc, noteSpan, patternLength, readStep,
+    setLaneTick, tieStep, toggleNote, widenDown, widenUp, writeStep, type Lane, type StepContent,
   } from '../prm/sequence'
   import { PARAMETERS } from '../s1/parameters'
   import { isSharp, noteName } from './notes'
@@ -14,20 +14,13 @@
   let { pattern }: { pattern: PrmDocument } = $props()
 
   const PAGE = 16
-  const ROWS = 24
-  const HIGHEST_START = 127 - ROWS + 1
   const BEND_LIMITS = { min: -8192, max: 8191 }
   const motionTargets = PARAMETERS.filter((p) => p.key)
 
-  /** Opens on the octave of the lowest note. */
-  function firstOctave(): number {
-    const notes = Array.from({ length: STEP_COUNT }, (_, i) => getStep(pattern, i + 1).notes.flatMap((n) => n?.note ?? [])).flat()
-    return notes.length ? Math.min(HIGHEST_START, Math.floor(Math.min(...notes) / 12) * 12) : 48
-  }
-
   let page = $state(0)
   let selected = $state(1)
-  let lowest = $state(untrack(firstOctave))
+  /** Only grows while a pattern is open, so rows do not vanish under the pointer. */
+  let opened = $state.raw(untrack(() => noteSpan(pattern)))
   let lane = $state<Lane>(0)
   let copied = $state.raw<StepContent | null>(null)
   let message = $state('')
@@ -35,7 +28,8 @@
   const length = $derived(patternLength(pattern))
   const columns = $derived(Array.from({ length: PAGE }, (_, i) => page * PAGE + i + 1))
   const steps = $derived(columns.map((step) => getStep(pattern, step)))
-  const rows = $derived(Array.from({ length: ROWS }, (_, i) => lowest + ROWS - 1 - i))
+  const span = $derived(joinSpans(opened, noteSpan(pattern)))
+  const rows = $derived(Array.from({ length: span.high - span.low + 1 }, (_, i) => span.high - i))
   const current = $derived(getStep(pattern, selected))
   const cc = $derived(lane === 'bend' ? null : laneCc(pattern, lane))
   const laneRange = $derived(lane === 'bend' ? BEND_LIMITS : { min: 0, max: 127 })
@@ -80,34 +74,37 @@
 </script>
 
 <div class="bar">
+  <button type="button" aria-pressed={editor.player.playing} class="play" disabled={editor.link.status !== 'connected'} onclick={() => editor.togglePreview()}>
+    {editor.player.playing ? 'Stop edits' : 'Play edits'}
+  </button>
   <div class="pages" role="group" aria-label="Steps shown">
     {#each { length: STEP_COUNT / PAGE }, i (i)}
       <button type="button" aria-pressed={page === i} onclick={() => { page = i; select(i * PAGE + 1) }}>{i * PAGE + 1}–{(i + 1) * PAGE}</button>
     {/each}
   </div>
-  <button type="button" disabled={lowest === 0} onclick={() => (lowest = Math.max(0, lowest - 12))}>Lower octave</button>
-  <button type="button" disabled={lowest === HIGHEST_START} onclick={() => (lowest = Math.min(HIGHEST_START, lowest + 12))}>Higher octave</button>
+  <button type="button" disabled={span.low === 0} onclick={() => (opened = widenDown(span))}>Add octave below</button>
+  <button type="button" disabled={span.high === 127} onclick={() => (opened = widenUp(span))}>Add octave above</button>
   <button type="button" onclick={() => editor.edit(doubleLength)} disabled={length === STEP_COUNT}>Double length</button>
   <button type="button" onclick={() => editor.edit(clearNotes)}>Clear all notes</button>
 </div>
 
 <div class="scroll">
   <div class="roll" role="group" aria-label="Notes">
+    <span>Step</span>
+    {#each columns as step, i (step)}
+      <button type="button" class={['number', { outside: step > length, filled: steps[i].notes.some(Boolean), now: editor.player.position === step }]} aria-pressed={selected === step} onclick={() => select(step)}>{step}</button>
+    {/each}
     {#each rows as note (note)}
       <span class={{ c: note % 12 === 0 }}>{noteName(note)}</span>
       {#each columns as step, i (step)}
         <button
           type="button"
-          class={{ sharp: isSharp(note), beat: i % 4 === 0, outside: step > length }}
+          class={{ sharp: isSharp(note), beat: i % 4 === 0, outside: step > length, now: editor.player.position === step }}
           aria-label="{noteName(note)}, step {step}"
           aria-pressed={steps[i].notes.some((n) => n?.note === note)}
           onclick={() => toggle(step, note)}
         ></button>
       {/each}
-    {/each}
-    <span>Step</span>
-    {#each columns as step, i (step)}
-      <button type="button" class={['number', { outside: step > length, filled: steps[i].notes.some(Boolean) }]} aria-pressed={selected === step} onclick={() => select(step)}>{step}</button>
     {/each}
   </div>
 </div>
@@ -179,6 +176,9 @@
     gap: 0.5rem 0.75rem;
     margin-bottom: 0.6rem;
   }
+  .play[aria-pressed='true'] {
+    background: var(--signal);
+  }
   .pages {
     display: flex;
     gap: 2px;
@@ -214,7 +214,7 @@
     grid-template-columns: 2.6rem repeat(16, minmax(1.6rem, 1fr));
     min-width: 30rem;
     font-size: 0.75rem;
-    line-height: 1rem;
+    line-height: 0.9rem;
   }
   .roll span {
     opacity: 0.75;
@@ -224,7 +224,7 @@
     opacity: 1;
   }
   .roll button {
-    height: 1.05rem;
+    height: 0.9rem;
     padding: 0;
     border: 0;
     border-right: 1px solid var(--groove);
@@ -254,5 +254,12 @@
   .roll .number[aria-pressed='true'] {
     background: var(--ink);
     color: var(--pale);
+  }
+  .roll .now {
+    background: #f6dc9c;
+  }
+  .roll .number.now {
+    background: var(--signal);
+    color: var(--ink);
   }
 </style>

@@ -3,7 +3,7 @@ import type { PrmDocument } from './document'
 import { testPattern } from './fixture'
 import { getStep } from './pattern'
 import {
-  assignLane, clearNotes, clearStep, doubleLength, getLane, insertStep, laneCc, patternLength, readStep, setLaneTick, tieStep, toggleNote,
+  assignLane, clearNotes, clearStep, doubleLength, getLane, insertStep, joinSpans, laneCc, noteSpan, patternLength, readStep, setLaneTick, tieStep, toggleNote, widenDown, widenUp,
 } from './sequence'
 import { parseSetting, SETTING_GROUPS } from './settings'
 
@@ -44,6 +44,25 @@ describe('notes', () => {
     const before = doc.toString()
     expect(tieStep(doc, step)).toBe(false)
     expect(doc.toString()).toBe(before)
+  })
+})
+
+describe('note span', () => {
+  it.each([
+    ['nothing', [], { low: 48, high: 71 }],
+    ['one octave, widened to two', [60, 71], { low: 48, high: 71 }],
+    ['a wide pattern', [43, 75], { low: 36, high: 83 }],
+    ['the MIDI limits', [0, 127], { low: 0, high: 127 }],
+  ])('covers %s', (_, notes, expected) => {
+    const doc = testPattern()
+    notes.forEach((note, i) => toggleNote(doc, i * 20 + 1, note))
+    expect(noteSpan(doc)).toEqual(expected)
+  })
+
+  it('widens within the MIDI range and joins', () => {
+    expect(widenDown({ low: 0, high: 23 })).toEqual({ low: 0, high: 23 })
+    expect(widenUp({ low: 96, high: 119 })).toEqual({ low: 96, high: 127 })
+    expect(joinSpans({ low: 48, high: 71 }, { low: 36, high: 59 })).toEqual({ low: 36, high: 71 })
   })
 })
 
