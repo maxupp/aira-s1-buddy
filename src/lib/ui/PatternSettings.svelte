@@ -1,10 +1,12 @@
 <script lang="ts">
   import { editor } from '../editor.svelte'
-  import type { PrmDocument } from '../prm/document'
+  import { PrmDocument } from '../prm/document'
+  import { blankPatternText } from '../prm/blank'
   import { parseSetting, SETTING_GROUPS, type Setting } from '../prm/settings'
 
   let { pattern }: { pattern: PrmDocument } = $props()
 
+  const INIT = PrmDocument.parse(blankPatternText())
   const divisorOf = ({ divisor = 1 }: Setting) => divisor
   const shown = (setting: Setting) => pattern.getInt(setting.key) / divisorOf(setting)
 
@@ -13,6 +15,7 @@
     if (value !== null) editor.edit((doc) => doc.setInt(setting.key, value))
     input.value = String(shown(setting))
   }
+  const reset = ({ key }: Setting) => editor.edit((doc) => doc.setInt(key, INIT.getInt(key)))
 </script>
 
 <div class="groups">
@@ -21,7 +24,8 @@
       <legend>{title}</legend>
       {#each settings as setting (setting.key)}
         <label>
-          <span>{setting.label}{setting.unit ? ` (${setting.unit})` : ''}</span>
+          <!-- svelte-ignore a11y_no_static_element_interactions -->
+          <span title="Double-click to reset" ondblclick={() => reset(setting)}>{setting.label}{setting.unit ? ` (${setting.unit})` : ''}</span>
           {#if setting.options}
             <select value={String(shown(setting))} onchange={(e) => commit(setting, e.currentTarget)}>
               {#each setting.options as option, i (option)}<option value={String(i)}>{option}</option>{/each}
@@ -46,7 +50,7 @@
   .groups {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr));
-    gap: 1.25rem 2rem;
+    gap: 1.25rem 2.5rem;
   }
   fieldset {
     min-width: 0;
@@ -56,7 +60,8 @@
   }
   legend {
     padding: 0 0 0.4rem;
-    font-weight: 700;
+    font-size: 0.875rem;
+    font-weight: 600;
   }
   label {
     display: flex;
@@ -64,18 +69,15 @@
     align-items: center;
     gap: 0.75rem;
     margin-bottom: 4px;
-    font-size: 0.875rem;
+    font-size: 0.8125rem;
+  }
+  label span {
+    color: var(--muted);
+    user-select: none;
   }
   select,
   input {
     flex: 0 1 9.5rem;
     width: 9.5rem;
-    min-width: 0;
-    padding: 0.25rem 0.4rem;
-    border: 1px solid var(--ink);
-    border-radius: 2px;
-    background: var(--pale);
-    color: inherit;
-    font: inherit;
   }
 </style>

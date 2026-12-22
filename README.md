@@ -2,7 +2,9 @@
 
 A browser-based editor and pattern manager for the Roland AIRA Compact S-1.
 
-Use Chrome or Edge, which support Web MIDI.
+Use it at https://maxupp.github.io/aira-s1-buddy/ in Chrome or Edge, which support Web MIDI.
+
+To run it yourself:
 
 ```sh
 npm install

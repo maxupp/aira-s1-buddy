@@ -1,59 +1,96 @@
 <script lang="ts">
+  import { untrack } from 'svelte'
   import { editor } from '../editor.svelte'
   import { BANKS, PATTERNS_PER_BANK, slotName } from '../prm/slots'
 
-  const banks = Array.from({ length: BANKS }, (_, bank) =>
-    Array.from({ length: PATTERNS_PER_BANK }, (_, i) => bank * PATTERNS_PER_BANK + i),
-  )
+  const bankOf = (slot: number) => Math.floor(slot / PATTERNS_PER_BANK)
+  let bank = $state(untrack(() => bankOf(editor.slot ?? 0)))
+  const slots = $derived(Array.from({ length: PATTERNS_PER_BANK }, (_, i) => bank * PATTERNS_PER_BANK + i))
   const connected = $derived(editor.link.status === 'connected')
   const changed = $derived(new Set(editor.changed.map(([slot]) => slot)))
+  const changedBanks = $derived(new Set([...changed].map(bankOf)))
+
+  // Follow the pattern wherever it was chosen, including on the synth.
+  $effect(() => {
+    if (editor.slot !== null) bank = bankOf(editor.slot)
+  })
 </script>
 
-<div class="pads" role="group" aria-label="Patterns">
-  {#each banks as slots, bank (bank)}
-    <div class="bank">
-      {#each slots as slot (slot)}
-        <button
-          type="button"
-          aria-pressed={editor.slot === slot}
-          class={{ stored: editor.patterns.has(slot), changed: changed.has(slot) }}
-          disabled={!connected && !editor.patterns.has(slot)}
-          onclick={() => editor.selectSlot(slot)}>{slotName(slot)}</button
-        >
-      {/each}
-    </div>
-  {/each}
+<div class="patterns">
+  <div class="banks" role="group" aria-label="Bank">
+    {#each { length: BANKS }, i (i)}
+      <button type="button" class={{ changed: changedBanks.has(i) }} aria-label="Bank {i + 1}" aria-pressed={bank === i} onclick={() => (bank = i)}>{i + 1}</button>
+    {/each}
+  </div>
+  <div class="pads" role="group" aria-label="Patterns in bank {bank + 1}">
+    {#each slots as slot, i (slot)}
+      <button
+        type="button"
+        aria-pressed={editor.slot === slot}
+        aria-label="Pattern {slotName(slot)}{changed.has(slot) ? ', changed' : ''}"
+        class={{ loaded: editor.patterns.has(slot), changed: changed.has(slot) }}
+        disabled={!connected && !editor.patterns.has(slot)}
+        onclick={() => editor.selectSlot(slot)}>{i + 1}</button
+      >
+    {/each}
+  </div>
 </div>
 
 <style>
+  .patterns {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 1.25rem;
+  }
+  .banks,
   .pads {
     display: grid;
+    grid-auto-flow: column;
     gap: 4px;
   }
-  .bank {
-    display: grid;
-    grid-template-columns: repeat(16, minmax(2.6rem, 1fr));
-    gap: 4px;
+  .pads {
+    grid-template-columns: repeat(16, minmax(0, 1fr));
+    grid-auto-flow: row;
   }
   button {
-    padding: 0.35rem 0;
-    font-size: 0.8125rem;
+    position: relative;
+    padding: 0.45rem 0;
+    background: var(--panel);
+    color: var(--muted);
     font-variant-numeric: tabular-nums;
   }
-  .stored {
-    box-shadow: inset 0 -3px 0 var(--petrol);
+  .banks button {
+    width: 2.25rem;
   }
-  .changed {
-    box-shadow: inset 0 -6px 0 var(--signal);
+  .loaded {
+    background: var(--raised);
+    color: var(--text);
   }
   button[aria-pressed='true'] {
-    background: var(--ink);
-    color: var(--pale);
-    box-shadow: inset 0 3px 0 var(--lamp);
+    background: var(--text);
+    color: var(--well);
   }
-  @media (max-width: 52rem) {
-    .bank {
-      grid-template-columns: repeat(8, 1fr);
+  .changed::after {
+    content: '';
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--filter);
+    box-shadow: 0 0 0 1px var(--well);
+  }
+  @media (max-width: 62rem) {
+    .patterns {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 4px;
+    }
+    .banks {
+      justify-content: start;
+    }
+    .pads {
+      grid-template-columns: repeat(8, minmax(0, 1fr));
     }
   }
 </style>

@@ -1,18 +1,27 @@
 :root {
-  --plate: #c5cccf;
-  --groove: #96a2a7;
-  --pale: #edf1f2;
-  --ink: #1a272e;
-  --petrol: #0a5260;
-  --lamp: #e0402a;
-  --signal: #f0b429;
-  --ready: #45c47a;
+  --ground: #1f232d;
+  --panel: #292e3a;
+  --well: #191c25;
+  --raised: #394050;
+  --line: #3d4454;
+  --track: #4b5366;
+  --text: #eceef4;
+  --muted: #a9b1c3;
+  /* What a control does to the signal. */
+  --mod: #bdb5f2;
+  --source: #63d3ab;
+  --filter: #f4a869;
+  --env: #7dbcf8;
+  --fx: #ec93b8;
+  --alert: #ff9b8e;
+  --role: var(--text);
 
-  font-family: 'DIN Alternate', Bahnschrift, 'Barlow Semi Condensed', 'Arial Narrow', sans-serif;
+  color-scheme: dark;
+  font-family: 'Avenir Next', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
   font-size: 100%;
   line-height: 1.4;
-  color: var(--ink);
-  background: var(--plate);
+  color: var(--text);
+  background: var(--ground);
 }
 
 *,
@@ -25,24 +34,71 @@ body {
   margin: 0;
 }
 
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+
+h2 {
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
 button,
-select {
-  padding: 0.4rem 0.8rem;
-  border: 1px solid var(--ink);
-  border-radius: 2px;
-  background: var(--pale);
-  color: var(--ink);
+select,
+input[type='number'],
+.button {
+  min-width: 0;
+  padding: 0.35rem 0.75rem;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: var(--raised);
+  color: inherit;
   font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 500;
   cursor: pointer;
+}
+
+button:hover:enabled,
+select:hover:enabled,
+.button:hover {
+  border-color: var(--track);
 }
 
 button:disabled,
 select:disabled {
-  opacity: 0.55;
+  opacity: 0.45;
   cursor: not-allowed;
 }
 
+input[type='number'] {
+  background: var(--well);
+  cursor: text;
+}
+
+button[aria-pressed='true'] {
+  background: var(--text);
+  color: var(--well);
+}
+
 :focus-visible {
-  outline: 3px solid var(--signal);
+  outline: 2px solid var(--text);
   outline-offset: 2px;
+}
+
+[popover] {
+  position: fixed;
+  inset: 3.5rem 1rem auto auto;
+  width: min(25rem, calc(100vw - 2rem));
+  max-height: calc(100vh - 5rem);
+  padding: 1rem 1.25rem;
+  overflow-y: auto;
+  border: 1px solid var(--track);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 1rem 3rem #0008;
 }

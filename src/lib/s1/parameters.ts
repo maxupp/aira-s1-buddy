@@ -6,7 +6,7 @@
 import type { PrmDocument } from '../prm/document'
 
 export const CC_MAX = 127
-const CC_CENTRE = 64
+export const CC_CENTRE = 64
 
 export const LFO_SYNC_RATES = [
   '8/1', '6/1', '8/1T', '4/1', '3/1', '4/1T', '2/1', '1/1D', '2/1T', '1/1', '1/2D', '1/1T',
@@ -41,9 +41,11 @@ export interface Parameter {
   /** CC limits when the control uses only part of 0-127. */
   ccRange?: [number, number]
   format?: (cc: number) => string
+  /** Counts both ways from the centre. */
+  bipolar?: boolean
 }
 
-const BYTE: Range = { min: 0, max: 255 }
+export const BYTE: Range = { min: 0, max: 255 }
 const FLAG: Range = { min: 0, max: 1 }
 const SEMITONES: Range = { min: -64, max: 63 }
 const MULTIPLIER: Range = { min: 7, max: 255, ccMin: 3 }
@@ -76,18 +78,19 @@ const flag = (cc: number, label: string, section: SectionId, key?: string): Para
 
 const OFF_ON = ['Off', 'On'] as const
 const TRANSPOSE_RANGE: [number, number] = [CC_CENTRE - 12, CC_CENTRE + 12]
-const chordShift = { range: SEMITONES, format: fromCentre, ccRange: TRANSPOSE_RANGE }
+const chordShift = { bipolar: true, range: SEMITONES, format: fromCentre, ccRange: TRANSPOSE_RANGE }
 
 export const PARAMETERS: readonly Parameter[] = [
   choice(12, 'Wave', 'lfo', 'LFO_WAVE_FORM', ['Saw', 'Inverted saw', 'Triangle', 'Square', 'Random', 'Noise']),
+  // Before the rate, because sync decides how the synth reads it.
+  choice(106, 'Tempo sync', 'lfo', 'LFO_SYNC', OFF_ON),
   fader(3, 'Rate', 'lfo', 'LFO_RATE'),
   fader(17, 'Mod depth', 'lfo', 'LFO_MOD_DEPTH'),
   choice(79, 'Speed', 'lfo', 'LFO_MODE', ['Normal', 'Fast']),
-  choice(106, 'Tempo sync', 'lfo', 'LFO_SYNC', OFF_ON),
   choice(105, 'Restart on key', 'lfo', 'LFO_KEY_TRIG', OFF_ON),
 
   choice(14, 'Range', 'osc', 'VCO_RANGE', ['64′', '32′', '16′', '8′', '4′', '2′']),
-  fader(76, 'Fine tune', 'osc', 'FINE_TUNE', { format: fromCentre }),
+  fader(76, 'Fine tune', 'osc', 'FINE_TUNE', { bipolar: true, format: fromCentre }),
   fader(13, 'LFO', 'osc', 'VCO_MOD_DEPTH'),
   fader(18, 'Bend', 'osc', 'VCO_BEND_SENS', { range: { min: 0, max: 240 }, format: (cc) => String(ccToFile(cc, { min: 0, max: 240 })) }),
   fader(15, 'Pulse width', 'osc', 'VCO_PULSE_WIDTH'),
@@ -121,8 +124,8 @@ export const PARAMETERS: readonly Parameter[] = [
   choice(80, 'Mode', 'voice', 'ASSIGN_MODE', ['Mono', 'Unison', 'Poly', 'Chord']),
   choice(31, 'Portamento', 'voice', 'PORTAMENTO_MODE', ['Off', 'On', 'Auto']),
   fader(5, 'Glide time', 'voice', 'PORTAMENTO_TIME'),
-  fader(10, 'Pan', 'voice', 'PAN', { range: undefined, format: asPan }),
-  fader(77, 'Transpose', 'voice', 'KBD_TRANSPOSE', { range: undefined, format: fromCentre, ccRange: TRANSPOSE_RANGE }),
+  fader(10, 'Pan', 'voice', 'PAN', { bipolar: true, range: undefined, format: asPan }),
+  fader(77, 'Transpose', 'voice', 'KBD_TRANSPOSE', { bipolar: true, range: undefined, format: fromCentre, ccRange: TRANSPOSE_RANGE }),
   flag(81, 'Voice 2', 'voice', 'CHORD_VOICE2_SW'),
   fader(85, 'Voice 2 shift', 'voice', 'CHORD_VOICE2_KEY_SHIFT', chordShift),
   flag(82, 'Voice 3', 'voice', 'CHORD_VOICE3_SW'),
@@ -141,7 +144,10 @@ export const PARAMETERS: readonly Parameter[] = [
   flag(64, 'Hold', 'perform'),
 ]
 
-export const CC = { lfoRate: 3, lfoSync: 106, delayTime: 90, draw: 107 } as const
+export const CC = {
+  modWheel: 1, lfoRate: 3, glideTime: 5, pan: 10, expression: 11, lfoWave: 12, decay: 75, sustain: 30, portamento: 31, hold: 64,
+  resonance: 71, release: 72, attack: 73, cutoff: 74, transpose: 77, voiceMode: 80, delayTime: 90, drawMultiply: 102, lfoSync: 106, draw: 107,
+} as const
 
 const byCc = new Map(PARAMETERS.map((parameter) => [parameter.cc, parameter]))
 export const findParameter = (cc: number) => byCc.get(cc)

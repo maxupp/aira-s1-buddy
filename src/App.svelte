@@ -2,13 +2,14 @@
   import { onMount } from 'svelte'
   import { editor } from './lib/editor.svelte'
   import type { LinkStatus } from './lib/midi/link.svelte'
-  import { slotName } from './lib/prm/slots'
+  import { PARAMETERS } from './lib/s1/parameters'
   import ExportPanel from './lib/ui/ExportPanel.svelte'
-  import Keyboard from './lib/ui/Keyboard.svelte'
   import PatternPads from './lib/ui/PatternPads.svelte'
   import PatternSettings from './lib/ui/PatternSettings.svelte'
-  import Section from './lib/ui/Section.svelte'
   import Sequencer from './lib/ui/Sequencer.svelte'
+  import Sidebar from './lib/ui/Sidebar.svelte'
+  import SoundBank from './lib/ui/SoundBank.svelte'
+  import SoundPanel from './lib/ui/SoundPanel.svelte'
   import WaveCycle from './lib/ui/WaveCycle.svelte'
 
   const STATUS_TEXT: Record<LinkStatus, string> = {
@@ -18,10 +19,23 @@
     searching: 'No S-1 found. Connect it by USB and turn it on.',
     connected: 'S-1 connected',
   }
+  const VIEW_KEY = 's1-buddy.view'
   const CHANNELS = Array.from({ length: 16 }, (_, i) => i + 1)
 
-  let view = $state<'sound' | 'pattern'>('sound')
+  const VIEWS = [
+    { id: 'sound', label: 'Sound' },
+    { id: 'bank', label: 'Sound bank' },
+    { id: 'pattern', label: 'Pattern' },
+  ] as const
+  let view = $state((VIEWS.find(({ id }) => id === localStorage.getItem(VIEW_KEY)) ?? VIEWS[0]).id)
   const connected = $derived(editor.link.status === 'connected')
+  /** A few settings stay unknown even with a backup or the init sound, so those alone are not worth a hint. */
+  const mostlyUnknown = $derived(PARAMETERS.filter(({ cc }) => editor.sound.values[cc]).length < PARAMETERS.length / 2)
+
+  function show(next: typeof view) {
+    view = next
+    localStorage.setItem(VIEW_KEY, next)
+  }
 
   onMount(() => {
     void editor.link.open()
@@ -29,8 +43,13 @@
   })
 
   function shortcut(event: KeyboardEvent) {
-    if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'z') return
-    if ((event.target as HTMLElement).matches('input[type=number]')) return
+    const target = event.target as HTMLElement
+    if (event.key === ' ' && !target.matches('button, select, input:not([type=radio]), summary')) {
+      event.preventDefault()
+      if (connected && !event.repeat) editor.togglePlay()
+      return
+    }
+    if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'z' || target.matches('input')) return
     event.preventDefault()
     if (event.shiftKey) editor.redo()
     else editor.undo()
@@ -49,138 +68,155 @@
 <header>
   <h1>S-1 buddy</h1>
   <p class={['status', { connected }]} role="status">{STATUS_TEXT[editor.link.status]}</p>
+  <div class="views" role="group" aria-label="View">
+    {#each VIEWS as { id, label } (id)}
+      <button type="button" aria-pressed={view === id} onclick={() => show(id)}>{label}</button>
+    {/each}
+  </div>
+  <div class="tools">
+    <button type="button" disabled={!editor.canUndo} onclick={() => editor.undo()}>Undo</button>
+    <button type="button" disabled={!editor.canRedo} onclick={() => editor.redo()}>Redo</button>
+    <label class="button file">
+      Open backup folder
+      <input type="file" webkitdirectory multiple onchange={openFolder} />
+    </label>
+    <button type="button" popovertarget="channels">Channels</button>
+    <button type="button" popovertarget="help">Help</button>
+  </div>
+</header>
+
+<div id="channels" popover>
+  <h2>MIDI channels</h2>
   <label>
-    Synth channel
+    Synth
     <select value={editor.channels.synth} onchange={(e) => editor.setChannel('synth', Number(e.currentTarget.value))}>
       {#each CHANNELS as channel (channel)}<option value={channel}>{channel}</option>{/each}
     </select>
   </label>
   <label>
-    Pattern channel
+    Pattern changes
     <select value={editor.channels.program} onchange={(e) => editor.setChannel('program', Number(e.currentTarget.value))}>
       {#each CHANNELS as channel (channel)}<option value={channel}>{channel}</option>{/each}
     </select>
   </label>
-</header>
+</div>
 
-<main>
-  <div class="patterns">
-    <div class="toolbar">
-      <h2>{editor.slot === null ? 'Choose a pattern' : `Pattern ${slotName(editor.slot)}`}</h2>
-      <button type="button" disabled={!connected} onclick={() => editor.togglePlay()}>{editor.playing ? 'Stop S-1' : 'Play on S-1'}</button>
-      <button type="button" disabled={!editor.canSendSound} onclick={() => editor.sendSound()}>Send sound to S-1</button>
-      <label class="file">
-        Open backup folder
-        <input type="file" webkitdirectory multiple onchange={openFolder} />
-      </label>
-      {#if editor.patterns.size}<span>{editor.patterns.size} {editor.patterns.size === 1 ? 'pattern' : 'patterns'} loaded</span>{/if}
-    </div>
+<div id="help" popover>
+  <h2>Knobs</h2>
+  <dl>
+    <dt>Drag up or down</dt><dd>Change the value</dd>
+    <dt>Shift and drag</dt><dd>Fine control</dd>
+    <dt>Double-click</dt><dd>Reset to the init value, marked by the small tick</dd>
+    <dt>Click, then scroll</dt><dd>Step through values</dd>
+    <dt>Click, then type</dt><dd>Enter an exact value</dd>
+  </dl>
+  <p>Double-click the name of a switch to reset it. The dots on the envelope and filter curves can be dragged too. The curves show the shape, not exact times or levels.</p>
+  <h2>Keyboard</h2>
+  <dl>
+    <dt>Space</dt><dd>Play or stop the S-1</dd>
+    <dt>Hold and slide</dt><dd>Play across the on-screen keys</dd>
+    <dt>A to K</dt><dd>Play notes in the Sound and Sound bank views</dd>
+    <dt>Arrow keys</dt><dd>Step through the sound bank after choosing a sound</dd>
+    <dt>Comma, period</dt><dd>Octave down or up</dd>
+    <dt>⌘Z or Ctrl Z</dt><dd>Undo. Add Shift to redo</dd>
+  </dl>
+  <h2>What the rings mean</h2>
+  <dl>
+    <dt>Filled</dt><dd>Matches the synth</dd>
+    <dt>Thin, hollow dot</dt><dd>Read from a backup, may be out of date</dd>
+    <dt>Dotted</dt><dd>Not known yet</dd>
+  </dl>
+  <p>S-1 buddy is free software under the GPL. <a href="https://github.com/maxupp/aira-s1-buddy">Source code on GitHub</a>. Not affiliated with Roland.</p>
+</div>
+
+<div class="layout">
+  <Sidebar />
+  <main>
     {#each editor.importProblems as problem (problem)}<p class="problem" role="alert">{problem}</p>{/each}
-    <PatternPads />
-    <p class="legend">
-      {#if editor.slot !== null && !editor.pattern}
-        The S-1 can’t send this pattern’s settings over MIDI. Open a backup folder that contains it to fill in the controls.
-      {:else}
-      <span class="live">Red</span> settings match the synth. <span class="backup">Blue-green</span> ones come from the backup and
-      may be out of date. A dash means not known yet: move that control on either side to sync it.
+    {#if view === 'sound'}
+      {#if connected && mostlyUnknown}
+        <p class="hint">The S-1 can’t send its settings, so dotted controls are unknown. Move one to sync it, open a backup folder, or start from the init sound.</p>
       {/if}
-    </p>
-  </div>
-
-  <div class="toolbar views">
-    <div role="group" aria-label="View">
-      <button type="button" aria-pressed={view === 'sound'} onclick={() => (view = 'sound')}>Live sound</button>
-      <button type="button" aria-pressed={view === 'pattern'} onclick={() => (view = 'pattern')}>Pattern editor</button>
-    </div>
-    {#if editor.slot !== null}
-      <button type="button" disabled={!editor.canUndo} onclick={() => editor.undo()}>Undo</button>
-      <button type="button" disabled={!editor.canRedo} onclick={() => editor.redo()}>Redo</button>
-      <button type="button" disabled={!editor.pattern} onclick={() => editor.copyPattern()}>Copy pattern</button>
-      <button type="button" disabled={!editor.clipboard} onclick={() => editor.pastePattern()}>Paste pattern</button>
-      <button type="button" onclick={() => editor.initPattern()}>Start blank</button>
-      <button type="button" disabled={!editor.canRevert} onclick={() => editor.revertPattern()}>Revert</button>
-      <button type="button" disabled={!editor.pattern || !editor.hasLiveSound} onclick={() => editor.storeSound()}>Keep live sound in pattern</button>
+      <SoundPanel />
+    {:else if view === 'bank'}
+      <SoundBank />
+    {:else if editor.pattern}
+      <section class="wave"><h2>Draw and chop</h2><WaveCycle pattern={editor.pattern} /></section>
+      <section class="sequence"><h2>Sequence</h2>{#key editor.slot}<Sequencer pattern={editor.pattern} />{/key}</section>
+      <section><h2>Pattern settings</h2><PatternSettings pattern={editor.pattern} /></section>
+    {:else}
+      <p class="empty">
+        {editor.slot === null
+          ? 'Open a backup folder, then choose a pattern below to edit it.'
+          : 'This pattern isn’t loaded, because the S-1 can’t send patterns over MIDI. Open a backup folder, or choose Start blank.'}
+      </p>
     {/if}
-  </div>
+  </main>
+</div>
 
-  {#if view === 'sound'}
-    <div class="panel">
-      <Section id="lfo" title="LFO" />
-      <Section id="osc" title="Oscillator" />
-      <Section id="filter" title="Filter" />
-      <Section id="env" title="Envelope" />
-      <Section id="wave" title="Draw and chop"><p class="hint">Edit the drawn wave and chop steps in the pattern editor.</p></Section>
-      <Section id="voice" title="Voice" />
-      <Section id="fx" title="Effects" />
-      <Section id="perform" title="Performance"><div class="keys"><Keyboard /></div></Section>
-    </div>
-  {:else if editor.pattern}
-    <section class="edit"><h2>Draw and chop</h2><WaveCycle pattern={editor.pattern} /></section>
-    <section class="edit"><h2>Sequence</h2>{#key editor.slot}<Sequencer pattern={editor.pattern} />{/key}</section>
-    <section class="edit"><h2>Pattern settings</h2><PatternSettings pattern={editor.pattern} /></section>
-  {:else}
-    <p class="edit">
-      {editor.slot === null
-        ? 'Open a backup folder, then choose a pattern to edit.'
-        : 'This pattern isn’t loaded, because the S-1 can’t send patterns over MIDI. Open a backup folder, or start with a blank pattern.'}
-    </p>
-  {/if}
-</main>
-<ExportPanel />
+<footer>
+  <ExportPanel />
+  <PatternPads />
+</footer>
 
 <style>
-  header,
-  .toolbar {
+  header {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.6rem 1.25rem;
-  }
-  header {
-    padding: 0.75rem 1.1rem;
-    background: var(--ink);
-    color: var(--pale);
+    gap: 0.5rem 1.25rem;
+    padding: 0.6rem 1rem;
   }
   h1 {
-    margin: 0;
-    font-size: 1.5rem;
+    font-size: 1.125rem;
+    font-weight: 600;
   }
   .status {
-    flex: 1 1 auto;
-    margin: 0;
+    flex: 1 1 0;
+    min-width: 11rem;
+    color: var(--muted);
+    font-size: 0.8125rem;
   }
   .status::before {
     content: '';
     display: inline-block;
-    width: 0.65rem;
-    height: 0.65rem;
-    margin-right: 0.5rem;
-    border: 2px solid var(--pale);
+    width: 0.5rem;
+    height: 0.5rem;
+    margin-right: 0.45rem;
+    border: 1.5px solid var(--muted);
     border-radius: 50%;
   }
   .connected::before {
-    border-color: var(--ready);
-    background: var(--ready);
+    border-color: var(--source);
+    background: var(--source);
   }
-  .patterns {
-    padding: 1rem 1.1rem;
-    border-bottom: 2px solid var(--groove);
+  .views {
+    display: flex;
+    gap: 2px;
+    padding: 2px;
+    border-radius: 8px;
+    background: var(--well);
   }
-  .toolbar {
-    margin-bottom: 0.75rem;
+  .views button {
+    padding-inline: 1.25rem;
   }
-  .toolbar h2 {
-    min-width: 11rem;
-    margin: 0;
-    font-size: 1.5rem;
+  .views button:not([aria-pressed='true']) {
+    background: transparent;
+    color: var(--muted);
+  }
+  .tools {
+    display: flex;
+    flex: 1 1 0;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0.4rem;
+  }
+  .tools > * {
+    white-space: nowrap;
   }
   .file {
     position: relative;
-    padding: 0.4rem 0.8rem;
-    border: 1px solid var(--ink);
-    border-radius: 2px;
-    background: var(--pale);
-    cursor: pointer;
+    overflow: hidden;
   }
   .file input {
     position: absolute;
@@ -190,58 +226,96 @@
     cursor: pointer;
   }
   .file:focus-within {
-    outline: 3px solid var(--signal);
+    outline: 2px solid var(--text);
     outline-offset: 2px;
   }
-  .problem {
-    margin: 0 0 0.5rem;
-    color: #8f1d0d;
-    font-weight: 700;
+  .layout {
+    display: grid;
+    grid-template-columns: 13rem minmax(0, 1fr);
+    align-items: start;
+    gap: 1rem;
+    padding: 0.25rem 1rem 1rem;
   }
-  .legend {
-    max-width: 48rem;
-    /* Two lines, so switching text does not move the controls below. */
-    min-height: 2.8em;
-    margin: 0.75rem 0 0;
+  .layout > :global(aside) {
+    position: sticky;
+    top: 0.75rem;
+  }
+  main {
+    display: grid;
+    gap: 0.75rem;
+    min-width: 0;
+  }
+  main section {
+    min-width: 0;
+    padding: 0.9rem 1.1rem 1.1rem;
+    border-radius: 12px;
+    background: var(--panel);
+  }
+  main h2 {
+    margin-bottom: 0.75rem;
+  }
+  .wave,
+  .sequence {
+    --role: var(--source);
+  }
+  .problem {
+    color: var(--alert);
+    font-weight: 600;
+  }
+  .hint,
+  .empty {
+    color: var(--muted);
     font-size: 0.875rem;
   }
-  .legend span {
-    font-weight: 700;
+  .empty {
+    padding: 4rem 1rem;
+    text-align: center;
   }
-  .live {
-    color: #a3220f;
+  footer {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    display: grid;
+    gap: 0.5rem;
+    padding: 0.6rem 1rem;
+    border-top: 1px solid var(--line);
+    background: var(--ground);
   }
-  .backup {
-    color: var(--petrol);
-  }
-  .views {
-    margin: 0;
-    padding: 0.75rem 1.1rem;
-    border-bottom: 2px solid var(--groove);
-  }
-  .views [aria-pressed='true'] {
-    background: var(--ink);
-    color: var(--pale);
-  }
-  .edit {
-    margin: 0;
-    padding: 1rem 1.1rem 1.4rem;
-    border-bottom: 2px solid var(--groove);
-  }
-  .edit h2 {
-    margin: 0 0 0.75rem;
-    font-size: 1.125rem;
-  }
-  .hint {
-    max-width: 16rem;
-    margin: 0 0 0.75rem;
-  }
-  .panel {
+  [popover] label {
     display: flex;
-    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    margin-top: 0.6rem;
+    font-size: 0.875rem;
   }
-  .keys {
-    min-width: min(30rem, 80vw);
-    margin-bottom: 1.1rem;
+  dl {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 0.3rem 1rem;
+    margin: 0.5rem 0 1rem;
+    font-size: 0.8125rem;
+  }
+  dt {
+    font-weight: 600;
+  }
+  dd {
+    margin: 0;
+    color: var(--muted);
+  }
+  #help p {
+    margin-bottom: 1rem;
+    color: var(--muted);
+    font-size: 0.8125rem;
+  }
+  #help a {
+    color: var(--text);
+  }
+  @media (max-width: 62rem) {
+    .layout {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .layout > :global(aside) {
+      position: static;
+    }
   }
 </style>
