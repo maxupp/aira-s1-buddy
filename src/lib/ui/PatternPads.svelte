@@ -6,6 +6,7 @@
     Array.from({ length: PATTERNS_PER_BANK }, (_, i) => bank * PATTERNS_PER_BANK + i),
   )
   const connected = $derived(editor.link.status === 'connected')
+  const changed = $derived(new Set(editor.changed.map(([slot]) => slot)))
 </script>
 
 <div class="pads" role="group" aria-label="Patterns">
@@ -15,7 +16,7 @@
         <button
           type="button"
           aria-pressed={editor.slot === slot}
-          class={{ stored: editor.patterns.has(slot) }}
+          class={{ stored: editor.patterns.has(slot), changed: changed.has(slot) }}
           disabled={!connected && !editor.patterns.has(slot)}
           onclick={() => editor.selectSlot(slot)}>{slotName(slot)}</button
         >
@@ -41,6 +42,9 @@
   }
   .stored {
     box-shadow: inset 0 -3px 0 var(--petrol);
+  }
+  .changed {
+    box-shadow: inset 0 -6px 0 var(--signal);
   }
   button[aria-pressed='true'] {
     background: var(--ink);

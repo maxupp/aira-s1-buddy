@@ -1,78 +1,120 @@
 <script lang="ts">
-  import { CHOP_SOURCES, DRAW_LIMIT, getChop, getDraw } from '../prm/pattern'
+  import { onDestroy } from 'svelte'
+  import { editor } from '../editor.svelte'
   import type { PrmDocument } from '../prm/document'
+  import { CHOP_SOURCES, DRAW_LIMIT, getChop, getDraw, setChop, setDraw, type ChopKey } from '../prm/pattern'
+  import { readPreview } from '../s1/preview'
+  import { WavePreview } from '../s1/wavePreview.svelte'
+  import DragBars from './DragBars.svelte'
 
-  let { pattern }: { pattern: PrmDocument | undefined } = $props()
+  let { pattern }: { pattern: PrmDocument } = $props()
 
-  const HEIGHT = 50
-  const points = $derived(pattern ? getDraw(pattern) : [])
-  const bars = $derived(points.map((point) => {
-    const height = (Math.abs(point) / DRAW_LIMIT) * (HEIGHT - 2)
-    return { height, y: point > 0 ? -height : 0 }
-  }))
-  const rows = $derived(pattern ? CHOP_SOURCES.map(({ key, label }) => ({ label, steps: getChop(pattern, key) })) : [])
-  const cutSteps = (steps: boolean[]) => steps.flatMap((on, i) => (on ? [] : [i + 1])).join(', ') || 'none'
+  const points = $derived(getDraw(pattern))
+  const rows = $derived(CHOP_SOURCES.map(({ key, label }) => ({ key, label, steps: getChop(pattern, key) })))
+
+  const preview = new WavePreview()
+  const spec = $derived(readPreview(pattern))
+
+  // While previewing, feed every edit straight into the looping oscillator.
+  $effect(() => {
+    if (preview.playing) preview.render(spec)
+  })
+  onDestroy(() => preview.stop())
+
+  function togglePreview() {
+    if (preview.playing) preview.stop()
+    else preview.start()
+  }
+
+  function paint(changes: [number, number | null][], gesture: symbol) {
+    editor.edit((doc) => {
+      const next = getDraw(doc)
+      for (const [index, value] of changes) next[index] = value ?? 0
+      setDraw(doc, next)
+    }, gesture)
+  }
+
+  /** Dragging across a row gives every step the state the first one was switched to. */
+  let chopDrag: { key: ChopKey; on: boolean; gesture: symbol } | null = null
+  function setStep(key: ChopKey, step: number, on: boolean, gesture?: symbol) {
+    editor.edit((doc) => setChop(doc, key, getChop(doc, key).with(step, on)), gesture)
+  }
+  function press(event: PointerEvent, key: ChopKey, step: number, on: boolean) {
+    if (event.button !== 0) return
+    ;(event.target as HTMLElement).releasePointerCapture(event.pointerId)
+    chopDrag = { key, on: !on, gesture: Symbol('chop') }
+    setStep(key, step, !on, chopDrag.gesture)
+  }
+  function enter(key: ChopKey, step: number) {
+    if (chopDrag?.key === key) setStep(key, step, chopDrag.on, chopDrag.gesture)
+  }
 </script>
 
-{#if pattern}
-  <div class="cycle">
-    <span>Drawn wave</span>
-    <svg viewBox="0 {-HEIGHT} 160 {HEIGHT * 2}" preserveAspectRatio="none" role="img" aria-label="Drawn wave heights: {points.join(', ')}">
-      <line x1="0" x2="160" y1="0" y2="0" />
-      {#each bars as { height, y }, i (i)}
-        <rect x={i * 10 + 0.5} width="9" {y} {height} />
-      {/each}
-    </svg>
-    {#each rows as { label, steps } (label)}
-      <span>{label} chop</span>
-      <div class="chop" role="img" aria-label="{label} cut at steps: {cutSteps(steps)}">
-        {#each steps as on, i (i)}<i class={{ on }}></i>{/each}
-      </div>
-    {/each}
+<svelte:window onpointerup={() => (chopDrag = null)} />
+
+<div class="cycle">
+  <div class="preview">
+    <button type="button" class="play" aria-pressed={preview.playing} onclick={togglePreview}>
+      {preview.playing ? 'Stop preview' : 'Preview draw and chop'}
+    </button>
+    <p>Approximate preview, not the exact S-1 sound. It sounds the drawn wave through the chop steps; overtone, comb and the Draw Off switch are not modelled.</p>
   </div>
-{:else}
-  <p>
-    The S-1 can’t send its drawn wave or chop steps over MIDI. Open a backup and choose a pattern to see them here.
-  </p>
-{/if}
+  <span>Drawn wave</span>
+  <DragBars label="Drawn wave" values={points} min={-DRAW_LIMIT} max={DRAW_LIMIT} onpaint={paint} />
+  {#each rows as { key, label, steps } (key)}
+    <span>{label} chop</span>
+    <div class="chop" role="group" aria-label="{label} chop">
+      {#each steps as on, i (i)}
+        <button
+          type="button"
+          aria-pressed={on}
+          aria-label="Step {i + 1}"
+          onpointerdown={(event) => press(event, key, i, on)}
+          onpointerenter={() => enter(key, i)}
+          onclick={(event) => event.detail === 0 && setStep(key, i, !on)}
+        ></button>
+      {/each}
+    </div>
+  {/each}
+</div>
 
 <style>
   .cycle {
     display: grid;
-    grid-template-columns: auto minmax(12rem, 32rem);
+    grid-template-columns: auto minmax(12rem, 1fr);
     align-items: center;
     gap: 4px 0.75rem;
-    margin-bottom: 1.1rem;
     font-size: 0.8125rem;
   }
-  svg {
-    display: block;
-    width: 100%;
-    height: 8rem;
-    background: var(--ink);
+  .preview {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem 0.75rem;
+    margin-bottom: 0.4rem;
   }
-  line {
-    stroke: var(--groove);
-    stroke-width: 1;
-    vector-effect: non-scaling-stroke;
+  .preview p {
+    flex: 1 1 14rem;
+    margin: 0;
+    opacity: 0.75;
   }
-  rect {
-    fill: var(--signal);
+  .play[aria-pressed='true'] {
+    background: var(--signal);
   }
   .chop {
     display: grid;
     grid-template-columns: repeat(16, 1fr);
-    height: 1.1rem;
+    height: 1.6rem;
+    touch-action: none;
   }
-  i {
+  button {
     margin: 0 5%;
-    border: 1px solid var(--ink);
+    padding: 0;
+    border-radius: 0;
+    background: transparent;
   }
-  i.on {
+  button[aria-pressed='true'] {
     background: var(--ink);
-  }
-  p {
-    max-width: 34rem;
-    margin: 0 0 1.1rem;
   }
 </style>

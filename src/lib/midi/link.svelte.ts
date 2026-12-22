@@ -40,8 +40,9 @@ export class S1Link {
     this.#attach()
   }
 
-  send(bytes: number[]): void {
-    this.#output?.send(bytes)
+  /** `time` is on the performance.now() clock; without it the message goes out at once. */
+  send(bytes: number[], time?: number): void {
+    this.#output?.send(bytes, time)
   }
 
   sendSpaced(messages: number[][]): void {

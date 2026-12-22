@@ -1,17 +1,16 @@
 <script lang="ts">
   import { editor } from '../editor.svelte'
+  import { isSharp, noteName } from './notes'
 
   const LOWEST = 48
   const KEY_COUNT = 25
-  const NAMES = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B']
   /** Computer keys laid out like a piano, starting at middle C. */
   const COMPUTER_KEYS = ['KeyA', 'KeyW', 'KeyS', 'KeyE', 'KeyD', 'KeyF', 'KeyT', 'KeyG', 'KeyY', 'KeyH', 'KeyU', 'KeyJ', 'KeyK']
   const COMPUTER_LOWEST = 60
 
   const keys = Array.from({ length: KEY_COUNT }, (_, i) => {
     const note = LOWEST + i
-    const name = NAMES[note % 12]
-    return { note, name: `${name}${Math.floor(note / 12) - 1}`, sharp: name.length > 1 }
+    return { note, name: noteName(note), sharp: isSharp(note) }
   })
   const disabled = $derived(editor.link.status !== 'connected')
 

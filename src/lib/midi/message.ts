@@ -3,7 +3,9 @@ export type MidiMessage =
   | { type: 'program'; channel: number; program: number }
   | { type: 'start' | 'stop' }
 
-const STATUS = { noteOff: 0x80, noteOn: 0x90, cc: 0xb0, program: 0xc0, start: 0xfa, stop: 0xfc } as const
+const BEND_CENTRE = 8192
+
+const STATUS = { noteOff: 0x80, noteOn: 0x90, cc: 0xb0, program: 0xc0, bend: 0xe0, start: 0xfa, stop: 0xfc } as const
 
 /** Channels are 1-16 throughout the app, as printed on the synth. */
 function status(kind: number, channel: number): number {
@@ -21,6 +23,11 @@ export const encode = {
   program: (channel: number, program: number) => [status(STATUS.program, channel), data(program)],
   noteOn: (channel: number, note: number, velocity: number) => [status(STATUS.noteOn, channel), data(note), data(velocity)],
   noteOff: (channel: number, note: number) => [status(STATUS.noteOff, channel), data(note), 0],
+  /** -8192..8191, 0 is centred. */
+  bend: (channel: number, value: number) => {
+    const raw = value + BEND_CENTRE
+    return [status(STATUS.bend, channel), data(raw % 128), data(Math.floor(raw / 128))]
+  },
   start: () => [STATUS.start],
   stop: () => [STATUS.stop],
 }

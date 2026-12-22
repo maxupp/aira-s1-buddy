@@ -1,11 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { decode, encode } from '../midi/message'
-import { PrmDocument } from '../prm/document'
-import { patternText } from '../prm/fixture'
+import { testPattern as parse } from '../prm/fixture'
 import { ccToFile, fileToCc, findParameter, PARAMETERS, patternToCcs } from './parameters'
-import { applyLive, patternValues, soundFromPattern, unknownSound } from './sound'
+import { applyLive, patternValues, soundFromPattern, storeLiveSound, unknownSound, withBackup } from './sound'
 
-const parse = (overrides = {}) => PrmDocument.parse(patternText(overrides))
 const shown = (cc: number, value: number) => findParameter(cc)?.format?.(value)
 
 describe('parameter table', () => {
@@ -61,6 +59,14 @@ describe('sound state', () => {
     expect(sound.values[74]).toEqual({ value: 10, source: 'live' })
   })
 
+  it('fills the gaps from a backup but keeps what the synth confirmed', () => {
+    const sound = unknownSound()
+    applyLive(sound, 74, 10)
+    const filled = withBackup(sound, parse())
+    expect(filled.values[74]).toEqual({ value: 10, source: 'live' })
+    expect(filled.values[3]).toEqual({ value: 60, source: 'backup' })
+  })
+
   it('never includes hold, mod wheel or expression when sending a sound', () => {
     const sound = unknownSound()
     for (const cc of [1, 11, 64, 74]) applyLive(sound, cc, 5)
@@ -74,6 +80,30 @@ describe('sound state', () => {
   })
 })
 
+describe('storing the live sound', () => {
+  it('changes nothing when only backup values are known', () => {
+    const doc = parse()
+    const before = doc.toString()
+    expect(storeLiveSound(soundFromPattern(doc), doc)).toBe(0)
+    expect(doc.toString()).toBe(before)
+  })
+
+  it.each([
+    ['a byte', {}, 74, 64, 'VCF_CUTOFF', 129],
+    ['a finer file value that already matches', { VCF_CUTOFF: 101 }, 74, 50, 'VCF_CUTOFF', 101],
+    ['a synced LFO rate', { LFO_SYNC: 1 }, 3, 25, 'LFO_RATE', 26],
+    ['a synced delay time', { TEMPO_SYNC: 1 }, 90, 4, 'DELAY_TEMPO', 4],
+    ['a switch', {}, 81, 0, 'CHORD_VOICE2_SW', 0],
+    ['a chord shift', {}, 85, 60, 'CHORD_VOICE2_KEY_SHIFT', -4],
+  ])('stores %s', (_, overrides, cc, value, key, expected) => {
+    const doc = parse(overrides)
+    const sound = soundFromPattern(doc)
+    applyLive(sound, cc, value)
+    storeLiveSound(sound, doc)
+    expect(doc.getInt(key)).toBe(expected)
+  })
+})
+
 describe('MIDI messages', () => {
   it('encodes channels as printed on the synth', () => {
     expect(encode.cc(3, 74, 127)).toEqual([0xb2, 74, 127])
@@ -81,7 +111,11 @@ describe('MIDI messages', () => {
     expect(encode.noteOff(1, 60)).toEqual([0x80, 60, 0])
   })
 
-  it.each([() => encode.cc(0, 1, 1), () => encode.cc(17, 1, 1), () => encode.cc(1, 128, 1), () => encode.noteOn(1, 60, 1.5)])(
+  it.each([[-8192, 0, 0], [0, 0, 64], [8191, 127, 127]])('encodes pitch bend %i', (value, low, high) => {
+    expect(encode.bend(3, value)).toEqual([0xe2, low, high])
+  })
+
+  it.each([() => encode.bend(1, 8192), () => encode.cc(0, 1, 1), () => encode.cc(17, 1, 1), () => encode.cc(1, 128, 1), () => encode.noteOn(1, 60, 1.5)])(
     'rejects out-of-range values', (send) => expect(send).toThrow(RangeError),
   )
 
