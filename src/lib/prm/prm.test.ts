@@ -2,14 +2,13 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { PrmDocument } from './document'
-import { patternText } from './fixture'
+import { patternText, testPattern as parse } from './fixture'
 import {
   CHOP_SOURCES, getChop, getDraw, getMotion, getStep, setChop, setDraw, setMotion, setStep,
   MOTION_TICKS, STEP_COUNT, type Step,
 } from './pattern'
 import { SLOT_COUNT, slotFileName, slotFromFileName, slotName } from './slots'
 
-const parse = (overrides = {}) => PrmDocument.parse(patternText(overrides))
 const TRIANGLE = [-100, -75, -50, -25, 0, 25, 50, 75, 100, 75, 50, 25, 0, -25, -50, -75]
 
 /** Reads every structured value and writes it back, which must not change the file. */

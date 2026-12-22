@@ -1,12 +1,21 @@
 import { S1Link } from './midi/link.svelte'
 import { encode, type MidiMessage } from './midi/message'
+import { blankPatternText } from './prm/blank'
 import { PrmDocument } from './prm/document'
+import { writePatterns } from './prm/export'
+import { loadLibrary, saveLibrary } from './prm/library'
 import { slotFromFileName } from './prm/slots'
-import { applyLive, patternValues, soundFromPattern, unknownSound } from './s1/sound'
+import { applyLive, patternValues, soundFromPattern, storeLiveSound, unknownSound, withBackup } from './s1/sound'
 
 const SETTINGS_KEY = 's1-buddy.settings'
 const DEFAULT_CHANNELS = { synth: 3, program: 16 }
 const VELOCITY = 100
+const UNDO_LIMIT = 200
+
+interface Snapshot {
+  slot: number
+  doc: PrmDocument | undefined
+}
 
 function loadChannels(): typeof DEFAULT_CHANNELS {
   const valid = (n: unknown): n is number => Number.isInteger(n) && Number(n) >= 1 && Number(n) <= 16
@@ -30,6 +39,13 @@ class Editor {
   playing = $state(false)
   patterns = $state.raw(new Map<number, PrmDocument>())
   importProblems = $state<string[]>([])
+  clipboard = $state.raw<PrmDocument | null>(null)
+  /** What each slot holds on the S-1, as far as we know. */
+  #stored = $state.raw(new Map<number, string>())
+  #exported = $state.raw(new Map<number, string>())
+  #undo = $state.raw<Snapshot[]>([])
+  #redo = $state.raw<Snapshot[]>([])
+  #gesture: symbol | undefined
   readonly #held = new Set<number>()
 
   get pattern(): PrmDocument | undefined {
@@ -38,6 +54,73 @@ class Editor {
 
   get canSendSound(): boolean {
     return this.link.status === 'connected' && patternValues(this.sound).length > 0
+  }
+
+  /** Patterns that differ from the S-1 and so need a restore. */
+  readonly changed = $derived([...this.patterns].filter(([slot, doc]) => this.#stored.get(slot) !== doc.toString()))
+  readonly hasUnsavedWork = $derived(this.changed.some(([slot, doc]) => this.#exported.get(slot) !== doc.toString()))
+  readonly canUndo = $derived(this.#undo.length > 0)
+  readonly canRedo = $derived(this.#redo.length > 0)
+
+  /** Changes the current pattern. Edits that share a gesture, such as one drag, undo together. */
+  edit(change: (doc: PrmDocument) => void, gesture?: symbol): void {
+    const { slot, pattern } = this
+    if (slot === null || !pattern) return
+    const doc = pattern.clone()
+    change(doc)
+    if (doc.toString() === pattern.toString()) return
+    this.#replace(slot, doc, gesture)
+  }
+
+  undo(): void {
+    this.#undo = this.#step(this.#undo, (snapshot) => (this.#redo = [...this.#redo, snapshot]))
+  }
+
+  redo(): void {
+    this.#redo = this.#step(this.#redo, (snapshot) => (this.#undo = [...this.#undo, snapshot]))
+  }
+
+  copyPattern(): void {
+    this.clipboard = this.pattern ?? null
+  }
+
+  pastePattern(): void {
+    if (this.clipboard) this.#replaceWhole(this.clipboard.clone())
+  }
+
+  initPattern(): void {
+    this.#replaceWhole(PrmDocument.parse(blankPatternText()))
+  }
+
+  get canRevert(): boolean {
+    return this.slot !== null && this.#stored.has(this.slot) && this.changed.some(([slot]) => slot === this.slot)
+  }
+
+  revertPattern(): void {
+    const stored = this.slot === null ? undefined : this.#stored.get(this.slot)
+    if (stored) this.#replaceWhole(PrmDocument.parse(stored))
+  }
+
+  get hasLiveSound(): boolean {
+    return Object.values(this.sound.values).some((known) => known?.source === 'live')
+  }
+
+  storeSound(): void {
+    this.edit((doc) => storeLiveSound(this.sound, doc))
+  }
+
+  async exportChanged(folder: FileSystemDirectoryHandle): Promise<number> {
+    const patterns = this.changed
+    const written = await writePatterns(folder, patterns)
+    this.#exported = new Map([...this.#exported, ...patterns.map(([slot, doc]) => [slot, doc.toString()] as const)])
+    return written
+  }
+
+  /** Call once the S-1 has taken over the exported patterns. */
+  confirmRestored(): void {
+    this.#stored = new Map([...this.#stored, ...this.#exported])
+    this.#exported = new Map()
+    this.#remember()
   }
 
   setChannel(kind: keyof typeof DEFAULT_CHANNELS, channel: number): void {
@@ -102,8 +185,67 @@ class Editor {
     }
     this.importProblems = problems
     if (patterns.size === 0) return
+    this.#adopt(patterns)
+    this.#remember()
+  }
+
+  /** Brings back the backup from the last visit. */
+  async reopenBackup(): Promise<void> {
+    try {
+      const library = await loadLibrary()
+      if (library && this.patterns.size === 0) {
+        this.#adopt(new Map([...library].map(([slot, text]) => [slot, PrmDocument.parse(text)])))
+      }
+    } catch (error) {
+      console.error('The last backup could not be reopened', error)
+      this.importProblems = ['The backup from your last visit could not be reopened. Open the folder again.']
+    }
+  }
+
+  #adopt(patterns: Map<number, PrmDocument>): void {
     this.patterns = patterns
-    if (this.slot !== null && Object.keys(this.sound.values).length === 0) this.#showSlot(this.slot)
+    this.#stored = new Map([...patterns].map(([slot, doc]) => [slot, doc.toString()]))
+    this.#exported = new Map()
+    this.#undo = []
+    this.#redo = []
+    if (this.pattern) this.sound = withBackup(this.sound, this.pattern)
+  }
+
+  #remember(): void {
+    saveLibrary(this.#stored).catch((error) => console.error('The backup could not be remembered', error))
+  }
+
+  #setPattern(slot: number, doc: PrmDocument | undefined): void {
+    const patterns = new Map(this.patterns)
+    if (doc) patterns.set(slot, doc)
+    else patterns.delete(slot)
+    this.patterns = patterns
+  }
+
+  #replace(slot: number, doc: PrmDocument, gesture?: symbol): void {
+    if (!gesture || gesture !== this.#gesture) {
+      this.#undo = [...this.#undo, { slot, doc: this.patterns.get(slot) }].slice(-UNDO_LIMIT)
+    }
+    this.#gesture = gesture
+    this.#redo = []
+    this.#setPattern(slot, doc)
+  }
+
+  #replaceWhole(doc: PrmDocument): void {
+    if (this.slot === null) return
+    this.#replace(this.slot, doc)
+    this.#showSlot(this.slot)
+  }
+
+  /** Applies the newest snapshot of one history and hands the current state to the other. */
+  #step(history: Snapshot[], keep: (snapshot: Snapshot) => void): Snapshot[] {
+    const snapshot = history.at(-1)
+    if (!snapshot) return history
+    keep({ slot: snapshot.slot, doc: this.patterns.get(snapshot.slot) })
+    this.#gesture = undefined
+    this.#setPattern(snapshot.slot, snapshot.doc)
+    if (this.slot !== snapshot.slot) this.selectSlot(snapshot.slot)
+    return history.slice(0, -1)
   }
 
   #receive(message: MidiMessage): void {
