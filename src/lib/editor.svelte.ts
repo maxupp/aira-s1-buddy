@@ -1,3 +1,4 @@
+import { SvelteSet } from 'svelte/reactivity'
 import { S1Link } from './midi/link.svelte'
 import { encode, type MidiMessage } from './midi/message'
 import { blankPatternText } from './prm/blank'
@@ -12,6 +13,7 @@ import { Player } from './s1/player.svelte'
 import { demoPattern, type DemoId } from './s1/demos'
 import { initSound, initValue } from './s1/init'
 import { presetValues } from './s1/preset'
+import { vary } from './s1/variation'
 import { applyLive, patternValues, soundFromPattern, storeLiveSound, unknownSound, withBackup } from './s1/sound'
 
 const SETTINGS_KEY = 's1-buddy.settings'
@@ -24,7 +26,15 @@ const DEFAULT_DEMO: DemoId = 'bass'
 const TEMPO_SCALE = 100
 
 type CcValue = [cc: number, value: number]
-type Snapshot = { slot: number; doc: PrmDocument | undefined } | { sound: CcValue[] }
+type Snapshot = { slot: number; doc: PrmDocument | undefined } | { sound: CcValue[]; origin: Origin }
+
+/** The sound as it was chosen or last kept, to compare edits with. */
+interface Origin {
+  /** The sound bank entry it came from. */
+  preset: BankSound | null
+  values: ReadonlyMap<number, number>
+}
+const UNKNOWN_ORIGIN: Origin = { preset: null, values: new Map() }
 
 function loadChannels(): typeof DEFAULT_CHANNELS {
   const valid = (n: unknown): n is number => Number.isInteger(n) && Number(n) >= 1 && Number(n) <= 16
@@ -54,8 +64,14 @@ class Editor {
     send: (event, time) => this.link.send(this.#encodeEvent(event), time),
     finished: () => {},
   })
-  /** The sound bank entry sent last. */
-  preset = $state.raw<BankSound | null>(null)
+  #origin = $state.raw(UNKNOWN_ORIGIN)
+  readonly preset = $derived(this.#origin.preset)
+  /** The edited values, while the original is heard instead. */
+  #aside = $state.raw<CcValue[] | null>(null)
+  /** What to do once the user agrees to discard their changes to the sound. */
+  leaving = $state.raw<(() => void) | null>(null)
+  /** What variations start from, so that trying many does not drift away. */
+  #variationBase: CcValue[] | undefined
   readonly collection = new Collection()
   /** Null picks the demo that suits the sound. */
   demoChoice = $state<DemoId | null>(null)
@@ -79,7 +95,10 @@ class Editor {
   #undo = $state.raw<Snapshot[]>([])
   #redo = $state.raw<Snapshot[]>([])
   #gesture: symbol | undefined
-  readonly #held = new Set<number>()
+  /** Notes that are sounding. */
+  readonly held = new SvelteSet<number>()
+  /** Whether keys keep sounding until they are pressed again. */
+  hold = $state(false)
 
   get pattern(): PrmDocument | undefined {
     return this.slot === null ? undefined : this.patterns.get(this.slot)
@@ -95,6 +114,60 @@ class Editor {
   readonly canUndo = $derived(this.#undo.length > 0)
   readonly canRedo = $derived(this.#redo.length > 0)
 
+  readonly #edits = $derived(
+    patternValues(this.sound).filter(([cc, value]) => this.sound.values[cc]?.source === 'live' && this.#origin.values.get(cc) !== value),
+  )
+  readonly comparing = $derived(this.#aside !== null)
+  readonly edited = $derived(this.comparing || this.#edits.length > 0)
+  readonly #comparable = $derived(this.#edits.filter(([cc]) => this.#origin.values.has(cc)))
+  readonly canCompare = $derived(this.comparing || this.#comparable.length > 0)
+
+  /** Switches between the sound as it was chosen and the edited one. */
+  hearOriginal(original: boolean): void {
+    if (original === this.comparing || this.link.status !== 'connected') return
+    if (original) {
+      const edits = this.#comparable
+      if (!edits.length) return
+      this.#aside = edits
+      this.#sendValues(edits.map(([cc]) => [cc, this.#origin.values.get(cc)!]))
+    } else {
+      const edits = this.#aside ?? []
+      this.#aside = null
+      this.#sendValues(edits)
+    }
+    this.touched = null
+  }
+
+  /** Changing the original starts a new edit. The edits set aside stay within reach of undo. */
+  #editOriginal(): void {
+    if (!this.#aside) return
+    this.#undo = [...this.#undo, { sound: this.#aside, origin: this.#origin }].slice(-UNDO_LIMIT)
+    this.#aside = null
+  }
+
+  /** Takes the current sound as the one that later edits are compared with. */
+  #setOrigin(preset: BankSound | null): void {
+    this.#origin = { preset, values: new Map(patternValues(this.sound)) }
+    this.#variationBase = undefined
+  }
+
+  /** Runs at once, or after the user agrees when changes to the sound would be lost. */
+  #leaveSound(go: () => void): void {
+    if (this.edited) this.leaving = go
+    else go()
+  }
+
+  discardAndLeave(): void {
+    const go = this.leaving
+    this.leaving = null
+    this.hearOriginal(false)
+    go?.()
+  }
+
+  stay(): void {
+    this.leaving = null
+  }
+
   /** Changes the current pattern. Edits that share a gesture, such as one drag, undo together. */
   edit(change: (doc: PrmDocument) => void, gesture?: symbol): void {
     const { slot, pattern } = this
@@ -106,19 +179,28 @@ class Editor {
   }
 
   undo(): void {
-    const snapshot = this.#undo.at(-1)
-    if (!snapshot) return
-    this.#undo = this.#undo.slice(0, -1)
-    this.#redo = [...this.#redo, this.#current(snapshot)]
-    this.#apply(snapshot)
+    this.#travel(this.#undo.at(-1), (snapshot) => {
+      this.#undo = this.#undo.slice(0, -1)
+      this.#redo = [...this.#redo, this.#current(snapshot)]
+    })
   }
 
   redo(): void {
-    const snapshot = this.#redo.at(-1)
+    this.#travel(this.#redo.at(-1), (snapshot) => {
+      this.#redo = this.#redo.slice(0, -1)
+      this.#undo = [...this.#undo, this.#current(snapshot)]
+    })
+  }
+
+  #travel(snapshot: Snapshot | undefined, step: (snapshot: Snapshot) => void): void {
     if (!snapshot) return
-    this.#redo = this.#redo.slice(0, -1)
-    this.#undo = [...this.#undo, this.#current(snapshot)]
-    this.#apply(snapshot)
+    const go = () => {
+      this.hearOriginal(false)
+      step(snapshot)
+      this.#apply(snapshot)
+    }
+    if ('sound' in snapshot || snapshot.slot === this.slot) go()
+    else this.#leaveSound(go)
   }
 
   copyPattern(): void {
@@ -147,7 +229,9 @@ class Editor {
   }
 
   storeSound(): void {
+    if (this.comparing) return
     this.edit((doc) => storeLiveSound(this.sound, doc))
+    this.#setOrigin(this.preset)
   }
 
   async exportChanged(folder: FileSystemDirectoryHandle): Promise<number> {
@@ -179,6 +263,8 @@ class Editor {
   /** Changes the synth's current sound. Changes that share a gesture undo together. */
   setValues(values: CcValue[], gesture?: symbol): void {
     if (this.link.status !== 'connected') return
+    this.#editOriginal()
+    this.#variationBase = undefined
     this.#record(this.#currentSound(values), gesture)
     this.#sendValues(values)
   }
@@ -190,9 +276,27 @@ class Editor {
 
   /** Puts the synth on the init sound, so that both sides match without a backup. Patterns stay as they are. */
   sendInitSound(): void {
-    this.setValues(initSound(this.#delaySynced))
+    this.#leaveSound(() => this.#replaceSound(initSound(this.#delaySynced), null))
+  }
+
+  #replaceSound(values: CcValue[], preset: BankSound | null): void {
+    this.setValues(values)
     this.touched = null
-    this.preset = null
+    this.#setOrigin(preset)
+  }
+
+  get canVary(): boolean {
+    return this.link.status === 'connected' && initSound(this.#delaySynced).every(([cc]) => this.sound.values[cc])
+  }
+
+  /** Changes the sound a little at random. Pressed again, it tries another change to the same sound. */
+  varySound(random?: () => number): void {
+    if (!this.canVary) return
+    const base = this.#variationBase ?? patternValues(this.sound)
+    const next = new Map([...base, ...vary(base, random)])
+    this.setValues([...next].filter(([cc, value]) => this.sound.values[cc]?.value !== value))
+    this.#variationBase = base
+    this.touched = null
   }
 
   /** Undefined when no pattern tells, because the S-1 does not send it. */
@@ -203,14 +307,15 @@ class Editor {
   /** Puts the synth on a sound from the bank. Patterns stay as they are. */
   loadPreset(preset: BankSound): void {
     if (this.link.status !== 'connected') return
-    this.setValues(preset.category === 'own' ? savedValues(preset, this.#delaySynced) : presetValues(preset, this.#delaySynced))
-    this.touched = null
-    this.preset = preset
+    this.#leaveSound(() => {
+      const values = preset.category === 'own' ? savedValues(preset, this.#delaySynced) : presetValues(preset, this.#delaySynced)
+      this.#replaceSound(values, preset)
+    })
   }
 
   /** A sound with unknown settings would not come back the same. */
   get canSaveSound(): boolean {
-    return initSound(this.#delaySynced).every(([cc]) => this.sound.values[cc])
+    return !this.comparing && initSound(this.#delaySynced).every(([cc]) => this.sound.values[cc])
   }
 
   /** Keeps the current sound in the bank under a name. */
@@ -226,10 +331,14 @@ class Editor {
     }
     this.collection.save(sound)
     this.touched = null
-    this.preset = sound
+    this.#setOrigin(sound)
   }
 
   selectSlot(slot: number): void {
+    this.#leaveSound(() => this.#goToSlot(slot))
+  }
+
+  #goToSlot(slot: number): void {
     this.link.send(encode.program(this.channels.program, slot))
     this.#showSlot(slot)
   }
@@ -279,17 +388,32 @@ class Editor {
   }
 
   noteOn(note: number): void {
-    if (this.#held.has(note)) return
-    this.#held.add(note)
+    if (this.held.has(note)) return
+    this.held.add(note)
     this.link.send(encode.noteOn(this.channels.synth, note, VELOCITY))
   }
 
   noteOff(note: number): void {
-    if (this.#held.delete(note)) this.link.send(encode.noteOff(this.channels.synth, note))
+    if (this.held.delete(note)) this.link.send(encode.noteOff(this.channels.synth, note))
+  }
+
+  /** A key on screen or on the computer goes down. A held key is let go by pressing it again. */
+  pressKey(note: number): void {
+    if (this.hold && this.held.has(note)) this.noteOff(note)
+    else this.noteOn(note)
+  }
+
+  liftKey(note: number): void {
+    if (!this.hold) this.noteOff(note)
+  }
+
+  toggleHold(): void {
+    this.hold = !this.hold
+    if (!this.hold) this.releaseNotes()
   }
 
   releaseNotes(): void {
-    for (const note of [...this.#held]) this.noteOff(note)
+    for (const note of [...this.held]) this.noteOff(note)
   }
 
   async openBackup(files: Iterable<File>): Promise<void> {
@@ -334,7 +458,14 @@ class Editor {
     this.#exported = new Map()
     this.#undo = []
     this.#redo = []
-    if (this.pattern) this.sound = withBackup(this.sound, this.pattern)
+    if (this.pattern) this.#fillFrom(this.pattern)
+  }
+
+  /** Shows a pattern's settings where the synth has not confirmed its own. */
+  #fillFrom(doc: PrmDocument): void {
+    this.sound = withBackup(this.sound, doc)
+    const chosen = [...this.#origin.values].filter(([cc]) => this.sound.values[cc]?.source === 'live')
+    this.#origin = { ...this.#origin, values: new Map([...patternValues(soundFromPattern(doc)), ...chosen]) }
   }
 
   #remember(): void {
@@ -354,9 +485,12 @@ class Editor {
   }
 
   #replaceWhole(doc: PrmDocument): void {
-    if (this.slot === null) return
-    this.#replace(this.slot, doc)
-    this.#showSlot(this.slot)
+    const { slot } = this
+    if (slot === null) return
+    this.#leaveSound(() => {
+      this.#replace(slot, doc)
+      this.#showSlot(slot)
+    })
   }
 
   /** Remembers how things were before a change. */
@@ -375,6 +509,7 @@ class Editor {
         const known = this.sound.values[cc]
         return known ? [[cc, known.value]] : []
       }),
+      origin: this.#origin,
     }
   }
 
@@ -385,15 +520,16 @@ class Editor {
 
   #apply(snapshot: Snapshot): void {
     this.#gesture = undefined
+    this.#variationBase = undefined
     if ('sound' in snapshot) {
       this.#sendValues(snapshot.sound)
-      if (snapshot.sound.length > 1) this.preset = null
+      this.#origin = snapshot.origin
       this.touched = snapshot.sound.length === 1 ? snapshot.sound[0][0] : null
       return
     }
     this.#setPattern(snapshot.slot, snapshot.doc)
-    if (this.slot !== snapshot.slot) this.selectSlot(snapshot.slot)
-    else if (snapshot.doc) this.sound = withBackup(this.sound, snapshot.doc)
+    if (this.slot !== snapshot.slot) this.#goToSlot(snapshot.slot)
+    else if (snapshot.doc) this.#fillFrom(snapshot.doc)
   }
 
   #sendValues(values: CcValue[]): void {
@@ -408,7 +544,10 @@ class Editor {
     this.#redo = this.#redo.filter(isPattern)
     this.#gesture = undefined
     this.touched = null
-    this.preset = null
+    this.leaving = null
+    this.#aside = null
+    this.#variationBase = undefined
+    this.#origin = UNKNOWN_ORIGIN
   }
 
   #encodeEvent(event: PlaybackEvent): number[] {
@@ -443,7 +582,11 @@ class Editor {
   #receive(message: MidiMessage, time: number): void {
     switch (message.type) {
       case 'cc':
-        if (message.channel === this.channels.synth && applyLive(this.sound, message.cc, message.value)) this.touched = message.cc
+        if (message.channel === this.channels.synth && applyLive(this.sound, message.cc, message.value)) {
+          this.#editOriginal()
+          this.#variationBase = undefined
+          this.touched = message.cc
+        }
         break
       case 'program':
         if (message.channel === this.channels.program && message.program < 64) this.#showSlot(message.program)
@@ -463,11 +606,12 @@ class Editor {
     this.#tempo.clear()
     this.slot = slot
     this.sound = this.pattern ? soundFromPattern(this.pattern) : unknownSound()
+    this.#setOrigin(null)
   }
 
   /** The synth may have changed while it was away, so nothing shown can be trusted. */
   #forgetSound(): void {
-    this.#held.clear()
+    this.held.clear()
     this.#forgetSoundHistory()
     this.#stopPlayers()
     this.#clock.stop()

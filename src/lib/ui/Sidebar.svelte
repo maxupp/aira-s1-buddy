@@ -24,7 +24,7 @@
   const shown = $derived.by(() => {
     const parameter = editor.touched === null ? undefined : findParameter(editor.touched)
     const known = parameter && editor.sound.values[parameter.cc]
-    if (editor.preset && !parameter) return { name: editor.preset.category === 'own' ? 'From My sounds' : 'From the sound bank', value: editor.preset.name }
+    if (editor.preset && !parameter) return { name: (editor.preset.category === 'own' ? 'From My sounds' : 'From the sound bank') + (editor.edited ? ', edited' : ''), value: editor.preset.name }
     return parameter && known
       ? { name: `${SECTION_NAMES[parameter.section]}, ${parameter.label.toLowerCase()}`, value: formatFor(parameter, editor.sound)(known.value) }
       : { name: editor.slot === null ? 'No pattern chosen' : 'Pattern', value: editor.slot === null ? '–' : slotName(editor.slot) }
@@ -50,10 +50,19 @@
       onclick={() => editor.sendInitSound()}>Init sound</button
     >
     <button type="button" disabled={!editor.canSendSound} title="Sends every value shown here to the synth." onclick={() => editor.sendSound()}>Send sound</button>
+    <button type="button" aria-pressed={editor.comparing || !editor.edited} disabled={!connected || !editor.canCompare} title="Plays the sound as you chose it. Your changes are kept." onclick={() => editor.hearOriginal(true)}>Original</button>
+    <button type="button" aria-pressed={editor.edited && !editor.comparing} disabled={!connected || !editor.canCompare} title="Plays the sound with your changes." onclick={() => editor.hearOriginal(false)}>Edited</button>
     <button
       type="button"
       class="wide"
-      disabled={!editor.pattern || !editor.hasLiveSound}
+      disabled={!editor.canVary}
+      title="Changes this sound a little at random. Press again for another try. Undo goes back."
+      onclick={() => editor.varySound()}>Try a variation</button
+    >
+    <button
+      type="button"
+      class="wide"
+      disabled={!editor.pattern || !editor.hasLiveSound || editor.comparing}
       title="Copies the current sound into the pattern you are editing."
       onclick={() => editor.storeSound()}>Keep in pattern</button
     >
