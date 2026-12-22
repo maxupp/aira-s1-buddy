@@ -7,7 +7,7 @@ A browser-based editor and pattern manager for the Roland AIRA Compact S-1.
 ## Features
 
 - **Sound editor** laid out like the S-1's panel. It follows the hardware knobs live, with undo, exact values and double-click to reset.
-- **Sound bank** with 180 sounds in nine groups: bass, leads, pads, plucks and keys, ambient, drums, self-playing, effects and imitations. Demo loops let you hear them in context.
+- **Sound bank** with 184 sounds in nine groups: bass, leads, pads, plucks and keys, ambient, drums, self-playing, effects and imitations. Demo loops let you hear them in context.
 - **Your own sounds and favourites**, kept in your browser.
 - **Pattern editor** for steps, notes, probability and motion, with copy, paste and undo across all 64 patterns.
 - **Backup and restore** of patterns through the S-1's own drive mode.

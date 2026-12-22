@@ -4,8 +4,8 @@ import { chord, LEGATO, make, MONO, POLY, pulse, PWM, RETRIGGER, RING, RING_OCTA
 const moving = make('moving', 'held')
 
 export const MOVING = [
-  moving('Bass engine', 'Sixteenths from one key', { ...MONO, ...RETRIGGER, range: '16′', saw: 255, ...pulse(180), cutoff: 154, resonance: 60, filterEnv: 172, lfoRate: '1/16', decay: 46, release: 25 }),
-  moving('Eighth pulse', 'Steady synth-pop chords', { ...POLY, ...RETRIGGER, saw: 0, cutoff: 150, resonance: 100, filterEnv: 145, lfoRate: '1/8', decay: 82, release: 50, chorus: 'Off', reverb: 50, ...pulse(200, 60) }, 'chords'),
+  moving('Bass engine', 'Sixteenths from one key', { ...MONO, ...RETRIGGER, range: '16′', saw: 255, square: 255, widthFrom: 'Envelope', width: 110, cutoff: 162, resonance: 60, filterEnv: 172, lfoRate: '1/16', decay: 46, release: 25 }),
+  moving('Eighth pulse', 'Steady synth-pop chords', { ...POLY, ...RETRIGGER, saw: 0, cutoff: 150, resonance: 100, filterEnv: 145, lfoRate: '1/8', decay: 82, release: 50, chorus: 'Off', reverb: 50, square: 200, widthFrom: 'Envelope', width: 200 }, 'chords'),
   moving('Triplet roll', 'Rolling saw chords', { ...POLY, ...RETRIGGER, saw: 210, cutoff: 176, resonance: 20, filterEnv: 130, lfoRate: '1/8T', decay: 56, release: 50, chorus: '3', reverb: 70 }, 'chords'),
   moving('Heartbeat', 'Slow thump underneath', { ...MONO, ...RETRIGGER, ...RING, cutoff: 78, filterEnv: 60, lfoRate: '1/4', decay: 58, release: 60, reverb: 40 }),
   moving('Stutter gate', 'Hard cuts in sixteenths', { ...POLY, saw: 192, cutoff: 128, filterLfo: 245, lfoWave: 'Square', lfoRate: '1/16', lfoRestart: 'On', sustain: 255, release: 40, chorus: '3', reverb: 60 }, 'chords'),
