@@ -68,7 +68,7 @@ export const DEMOS = {
   drone: { label: 'Drone', tempo: 80, phrases: [note(31, 45, 57, 64), rest(1), note(31, 41, 57, 60), rest(1)] },
   held: { label: 'Held notes', tempo: 120, phrases: [note(15, 57), rest(1), note(15, 53), rest(1)] },
   hits: { label: 'Single hits', tempo: 110, phrases: [note(12, 57), rest(4), note(12, 64), rest(4)] },
-  kick: { label: 'Kick beat', tempo: 124, phrases: [loud(1, 45), rest(3), loud(1, 45), rest(3), loud(1, 45), rest(3), loud(1, 45), rest(1), note(1, 45), rest(1)] },
+  kick: { label: 'Kick beat', tempo: 124, phrases: [loud(2, 45), rest(2), loud(2, 45), rest(2), loud(2, 45), rest(2), loud(2, 45), rest(1), note(1, 45)] },
   backbeat: { label: 'Backbeat', tempo: 116, phrases: [rest(4), loud(1, 57), rest(4), note(1, 57), rest(2), loud(1, 57), rest(2), note(1, 57)] },
   hats: { label: 'Sixteenths', tempo: 122, phrases: Array.from({ length: 16 }, (_, i) => (i % 4 === 2 ? loud(1, 57) : note(1, 57))) },
 } as const satisfies Record<string, { label: string; tempo: number; phrases: readonly Phrase[] }>

@@ -13,12 +13,16 @@ export const UNISON = { mode: 'Unison', range: '8′', square: 0 } as const
 export const POLY = { mode: 'Poly', range: '8′', square: 0 } as const
 /** Pulse width swept by the LFO, the classic way to thicken one oscillator. */
 export const PWM = { widthFrom: 'LFO', width: 140, lfoWave: 'Triangle' } as const
-export const VIBRATO = { lfoWave: 'Triangle', lfoRate: 150, pitchLfo: 34 } as const
+export const VIBRATO = { lfoWave: 'Triangle', lfoRate: 130, pitchLfo: 34 } as const
 /** The filter rings by itself and makes the tone. The sub only sets it off. */
 export const RING = { sub: 10, resonance: 255 } as const
 /** Cutoffs at which a filter that follows the keys rings in tune. */
+export const RING_OCTAVE_DOWN = 66
 export const RING_OCTAVE = 110
 export const RING_TWO_OCTAVES = 132
+export const RING_THREE_OCTAVES = 155
+/** The LFO at its fastest, about 70 times a second. Shaking the pitch then adds metallic side tones. */
+export const CLANG = { lfoSpeed: 'Fast', lfoRate: 255, lfoWave: 'Triangle' } as const
 /** The LFO plays the envelope again and again while a key is held. */
 export const RETRIGGER = { trigger: 'LFO', lfoRestart: 'On', sustain: 0 } as const
 
