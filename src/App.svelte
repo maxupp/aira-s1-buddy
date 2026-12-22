@@ -126,6 +126,7 @@
     <dt>Thin, hollow dot</dt><dd>Read from a backup, may be out of date</dd>
     <dt>Dotted</dt><dd>Not known yet</dd>
   </dl>
+  <p>S-1 buddy is free software under the GPL. <a href="https://github.com/maxupp/aira-s1-buddy">Source code on GitHub</a>. Not affiliated with Roland.</p>
 </div>
 
 <div class="layout">
@@ -305,6 +306,9 @@
     margin-bottom: 1rem;
     color: var(--muted);
     font-size: 0.8125rem;
+  }
+  #help a {
+    color: var(--text);
   }
   @media (max-width: 62rem) {
     .layout {
