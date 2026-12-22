@@ -5,6 +5,7 @@ import { PrmDocument } from './prm/document'
 import { writePatterns } from './prm/export'
 import { loadLibrary, saveLibrary } from './prm/library'
 import { slotFromFileName } from './prm/slots'
+import { ClockSender, TempoMeter } from './s1/clock'
 import type { PlaybackEvent } from './s1/playback'
 import { Player } from './s1/player.svelte'
 import { initSound, initValue } from './s1/init'
@@ -14,6 +15,9 @@ const SETTINGS_KEY = 's1-buddy.settings'
 const DEFAULT_CHANNELS = { synth: 3, program: 16 }
 const VELOCITY = 100
 const UNDO_LIMIT = 200
+const DEFAULT_BPM = 120
+/** Pattern files store hundredths of a bpm. */
+const TEMPO_SCALE = 100
 
 type CcValue = [cc: number, value: number]
 type Snapshot = { slot: number; doc: PrmDocument | undefined } | { sound: CcValue[] }
@@ -33,13 +37,15 @@ function loadChannels(): typeof DEFAULT_CHANNELS {
 }
 
 class Editor {
-  readonly link = new S1Link((message) => this.#receive(message), () => this.#forgetSound())
+  readonly link = new S1Link((message, time) => this.#receive(message, time), () => this.#forgetSound())
   /** Plays the edited pattern from the browser, using the S-1 as the sound source. */
   readonly player = new Player({
     pattern: () => this.pattern,
     send: (event, time) => this.link.send(this.#encodeEvent(event), time),
     finished: (movedCcs, bent, time) => this.#settleMotion(movedCcs, bent, time),
   })
+  readonly #tempo = new TempoMeter()
+  readonly #clock = new ClockSender(() => this.#bpm, (time) => this.link.send(encode.clock(), time))
   channels = $state(loadChannels())
   sound = $state(unknownSound())
   slot = $state<number | null>(null)
@@ -191,7 +197,13 @@ class Editor {
 
   togglePlay(): void {
     this.player.stop()
-    this.link.send(this.playing ? encode.stop() : encode.start())
+    if (this.playing) {
+      this.#clock.stop()
+      this.link.send(encode.stop())
+    } else {
+      this.link.send(encode.start())
+      this.#clock.start()
+    }
     this.playing = !this.playing
   }
 
@@ -349,7 +361,13 @@ class Editor {
     if (bent) this.link.send(encode.bend(this.channels.synth, 0), time)
   }
 
-  #receive(message: MidiMessage): void {
+  /** The S-1 sends clock at its own tempo while idle, which is more current than any file. */
+  get #bpm(): number {
+    const { pattern } = this
+    return this.#tempo.bpm ?? (pattern?.has('TEMPO') ? pattern.getInt('TEMPO') / TEMPO_SCALE : DEFAULT_BPM)
+  }
+
+  #receive(message: MidiMessage, time: number): void {
     switch (message.type) {
       case 'cc':
         if (message.channel === this.channels.synth && applyLive(this.sound, message.cc, message.value)) this.touched = message.cc
@@ -357,14 +375,19 @@ class Editor {
       case 'program':
         if (message.channel === this.channels.program && message.program < 64) this.#showSlot(message.program)
         break
+      case 'clock':
+        this.#tempo.hear(time)
+        break
       default:
         this.playing = message.type === 'start'
         if (this.playing) this.player.stop()
+        else this.#clock.stop()
     }
   }
 
   #showSlot(slot: number): void {
     this.#forgetSoundHistory()
+    this.#tempo.clear()
     this.slot = slot
     this.sound = this.pattern ? soundFromPattern(this.pattern) : unknownSound()
   }
@@ -374,6 +397,8 @@ class Editor {
     this.#held.clear()
     this.#forgetSoundHistory()
     this.player.stop()
+    this.#clock.stop()
+    this.#tempo.clear()
     this.playing = false
     this.slot = null
     this.sound = unknownSound()

@@ -1,11 +1,11 @@
 export type MidiMessage =
   | { type: 'cc'; channel: number; cc: number; value: number }
   | { type: 'program'; channel: number; program: number }
-  | { type: 'start' | 'stop' }
+  | { type: 'start' | 'stop' | 'clock' }
 
 const BEND_CENTRE = 8192
 
-const STATUS = { noteOff: 0x80, noteOn: 0x90, cc: 0xb0, program: 0xc0, bend: 0xe0, start: 0xfa, stop: 0xfc } as const
+const STATUS = { noteOff: 0x80, noteOn: 0x90, cc: 0xb0, program: 0xc0, bend: 0xe0, clock: 0xf8, start: 0xfa, stop: 0xfc } as const
 
 /** Channels are 1-16 throughout the app, as printed on the synth. */
 function status(kind: number, channel: number): number {
@@ -28,6 +28,7 @@ export const encode = {
     const raw = value + BEND_CENTRE
     return [status(STATUS.bend, channel), data(raw % 128), data(Math.floor(raw / 128))]
   },
+  clock: () => [STATUS.clock],
   start: () => [STATUS.start],
   stop: () => [STATUS.stop],
 }
@@ -35,6 +36,7 @@ export const encode = {
 /** Web MIDI delivers one complete message per event. Messages the editor does not use give null. */
 export function decode(bytes: Uint8Array): MidiMessage | null {
   const [first, a, b] = bytes
+  if (first === STATUS.clock) return { type: 'clock' }
   if (first === STATUS.start) return { type: 'start' }
   if (first === STATUS.stop) return { type: 'stop' }
   const channel = (first & 0x0f) + 1

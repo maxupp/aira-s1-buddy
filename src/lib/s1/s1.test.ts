@@ -123,7 +123,7 @@ describe('MIDI messages', () => {
     ['control change', [0xb2, 74, 9], { type: 'cc', channel: 3, cc: 74, value: 9 }],
     ['program change', [0xcf, 5], { type: 'program', channel: 16, program: 5 }],
     ['start', [0xfa], { type: 'start' }],
-    ['clock', [0xf8], null],
+    ['clock', [0xf8], { type: 'clock' }],
     ['a truncated message', [0xb2, 74], null],
     ['nothing', [], null],
   ])('decodes %s', (_, bytes, expected) => {

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { testPattern } from './prm/fixture'
 import { slotFileName } from './prm/slots'
 import { PARAMETERS } from './s1/parameters'
@@ -10,19 +10,21 @@ const RESONANCE = 71
 async function connect() {
   vi.resetModules()
   const sent: number[][] = []
-  const input = { name: 'S-1 MIDI IN', state: 'connected', onmidimessage: null as ((event: { data: Uint8Array }) => void) | null }
-  const output = { name: 'S-1 MIDI OUT', state: 'connected', send: (bytes: number[]) => sent.push(bytes) }
+  const times: (number | undefined)[] = []
+  const input = { name: 'S-1 MIDI IN', state: 'connected', onmidimessage: null as ((event: { data: Uint8Array; timeStamp: number }) => void) | null }
+  const output = { name: 'S-1 MIDI OUT', state: 'connected', send: (bytes: number[], time?: number) => { sent.push(bytes); times.push(time) } }
   const access = { inputs: new Map([['in', input]]), outputs: new Map([['out', output]]), onstatechange: null as (() => void) | null }
   vi.stubGlobal('navigator', { requestMIDIAccess: async () => access })
   vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {} })
   const { editor } = await import('./editor.svelte')
   await editor.link.open()
-  const receive = (...bytes: number[]) => input.onmidimessage?.({ data: Uint8Array.from(bytes) })
+  const receiveAt = (timeStamp: number, ...bytes: number[]) => input.onmidimessage?.({ data: Uint8Array.from(bytes), timeStamp })
+  const receive = (...bytes: number[]) => receiveAt(0, ...bytes)
   const unplug = () => {
     output.state = 'disconnected'
     access.onstatechange?.()
   }
-  return { editor, sent, receive, unplug }
+  return { editor, sent, times, receive, receiveAt, unplug }
 }
 
 describe('sound changes', () => {
@@ -99,4 +101,55 @@ it('shows the restored sound after undoing a blank pattern', async () => {
   expect(editor.sound.values[CUTOFF]?.value).toBe(127)
   editor.undo()
   expect(editor.sound.values[CUTOFF]?.value).toBe(0)
+})
+
+describe('playing on the S-1', () => {
+  const START = 0xfa
+  const STOP = 0xfc
+  const CLOCK = 0xf8
+  const MS_PER_TICK_AT_1_BPM = 2500
+  beforeEach(() => void vi.useFakeTimers())
+  afterEach(() => void vi.useRealTimers())
+
+  /** The tempo of the clock sent while playing. */
+  function playedBpm({ editor, sent, times }: Awaited<ReturnType<typeof connect>>): number {
+    sent.length = times.length = 0
+    editor.togglePlay()
+    const ticks = times.filter((_, i) => sent[i][0] === CLOCK) as number[]
+    editor.togglePlay()
+    return MS_PER_TICK_AT_1_BPM / (ticks[1] - ticks[0])
+  }
+
+  it('starts, keeps sending clock, and ends both together', async () => {
+    const { editor, sent } = await connect()
+    editor.togglePlay()
+    vi.advanceTimersByTime(1000)
+    expect(sent[0]).toEqual([START])
+    expect(sent.filter(([status]) => status === CLOCK).length).toBeGreaterThan(40)
+    editor.togglePlay()
+    vi.advanceTimersByTime(1000)
+    expect(sent.at(-1)).toEqual([STOP])
+  })
+
+  it('uses the tempo of the pattern until the S-1 is heard', async () => {
+    const s1 = await connect()
+    await s1.editor.openBackup([new File([testPattern({ TEMPO: 9000 }).toString()], slotFileName(0))])
+    s1.editor.selectSlot(0)
+    expect(playedBpm(s1)).toBeCloseTo(90)
+    for (let i = 0; i <= 48; i++) s1.receiveAt((i * MS_PER_TICK_AT_1_BPM) / 125, CLOCK)
+    expect(playedBpm(s1)).toBeCloseTo(125)
+  })
+
+  it.each([
+    ['the S-1 stops', (s1: Awaited<ReturnType<typeof connect>>) => s1.receive(STOP)],
+    ['the S-1 is unplugged', (s1: Awaited<ReturnType<typeof connect>>) => s1.unplug()],
+  ])('stops the clock when %s', async (_, end) => {
+    const s1 = await connect()
+    s1.editor.togglePlay()
+    end(s1)
+    const count = s1.sent.length
+    vi.advanceTimersByTime(1000)
+    expect(s1.sent).toHaveLength(count)
+    expect(s1.editor.playing).toBe(false)
+  })
 })

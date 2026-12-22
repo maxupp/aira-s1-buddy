@@ -16,10 +16,10 @@ export class S1Link {
   #access: MIDIAccess | undefined
   #input: MIDIInput | undefined
   #output: MIDIOutput | undefined
-  readonly #onMessage: (message: MidiMessage) => void
+  readonly #onMessage: (message: MidiMessage, time: number) => void
   readonly #onChange: (connected: boolean) => void
 
-  constructor(onMessage: (message: MidiMessage) => void, onChange: (connected: boolean) => void) {
+  constructor(onMessage: (message: MidiMessage, time: number) => void, onChange: (connected: boolean) => void) {
     this.#onMessage = onMessage
     this.#onChange = onChange
   }
@@ -58,9 +58,9 @@ export class S1Link {
       if (this.#input) this.#input.onmidimessage = null
       this.#input = input
       if (input) {
-        input.onmidimessage = ({ data }) => {
+        input.onmidimessage = ({ data, timeStamp }) => {
           const message = data && decode(data)
-          if (message) this.#onMessage(message)
+          if (message) this.#onMessage(message, timeStamp)
         }
       }
     }
