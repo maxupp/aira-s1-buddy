@@ -16,7 +16,7 @@ const SETTINGS = {
 
 /** Numbers are what the S-1 displays, texts are option names or note lengths. */
 export type SoundSettings = Partial<Record<keyof typeof SETTINGS, number | string | boolean>>
-export type Category = 'bass' | 'lead' | 'pad'
+export type Category = 'bass' | 'lead' | 'pad' | 'keys' | 'ambient' | 'drums' | 'moving' | 'effects' | 'imitations'
 
 export interface Preset {
   name: string

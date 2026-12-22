@@ -3,18 +3,15 @@ import { demoPattern, DEMOS, type DemoId } from './demos'
 import { CC, findParameter, LFO_SYNC_RATES, PARAMETERS } from './parameters'
 import { readSequence } from './playback'
 import { presetValues, type Preset } from './preset'
-import { SOUNDBANK } from './soundbank'
+import { CATEGORIES, SOUNDBANK } from './soundbank'
 
 const preset = (settings: Preset['settings']): Preset => ({ name: 'Test', category: 'bass', hint: '', demo: 'bass', settings })
 const values = (settings: Preset['settings'], delaySynced?: boolean) => new Map(presetValues(preset(settings), delaySynced))
 
 describe('sound bank', () => {
-  it('holds 50 differently named sounds across all categories', () => {
-    expect(SOUNDBANK).toHaveLength(50)
-    expect(new Set(SOUNDBANK.map((p) => p.name)).size).toBe(50)
-    for (const category of ['bass', 'lead', 'pad']) {
-      expect(SOUNDBANK.filter((p) => p.category === category).length).toBeGreaterThanOrEqual(15)
-    }
+  it('holds 20 sounds in every category, all with different names', () => {
+    for (const { id } of CATEGORIES) expect(SOUNDBANK.filter((p) => p.category === id)).toHaveLength(20)
+    expect(new Set(SOUNDBANK.map((p) => p.name)).size).toBe(CATEGORIES.length * 20)
   })
 
   it.each(SOUNDBANK.map((p) => [p.name, p] as const))('%s only uses values the S-1 has, and makes a sound', (_, sound) => {
@@ -33,7 +30,7 @@ describe('sound bank', () => {
   })
 
   it('has no two sounds with the same settings', () => {
-    expect(new Set(SOUNDBANK.map((p) => JSON.stringify(presetValues(p, true)))).size).toBe(50)
+    expect(new Set(SOUNDBANK.map((p) => JSON.stringify(presetValues(p, true)))).size).toBe(SOUNDBANK.length)
   })
 })
 
