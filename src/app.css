@@ -1,0 +1,47 @@
+:root {
+  --plate: #c5cccf;
+  --groove: #96a2a7;
+  --pale: #edf1f2;
+  --ink: #1a272e;
+  --petrol: #0a5260;
+  --lamp: #e0402a;
+  --signal: #f0b429;
+
+  font-family: 'DIN Alternate', Bahnschrift, 'Barlow Semi Condensed', 'Arial Narrow', sans-serif;
+  font-size: 100%;
+  line-height: 1.4;
+  color: var(--ink);
+  background: var(--plate);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+button,
+select {
+  padding: 0.4rem 0.8rem;
+  border: 1px solid var(--ink);
+  border-radius: 2px;
+  background: var(--pale);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+button:disabled,
+select:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+:focus-visible {
+  outline: 3px solid var(--signal);
+  outline-offset: 2px;
+}
