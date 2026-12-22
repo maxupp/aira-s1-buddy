@@ -4,11 +4,27 @@
   import { findParameter } from '../s1/parameters'
   import { formatFor, SECTION_NAMES } from './format'
 
+  let name = $state('')
+  let message = $state('')
+  const replaces = $derived(editor.collection.find(name) !== undefined)
+
+  function save(event: SubmitEvent) {
+    event.preventDefault()
+    try {
+      editor.saveSound(name)
+      message = `Saved ${name.trim()} in My sounds.`
+      name = ''
+    } catch (error) {
+      console.error('The sound could not be saved', error)
+      message = 'Not saved. The browser is blocking storage, or it is full.'
+    }
+  }
+
   const connected = $derived(editor.link.status === 'connected')
   const shown = $derived.by(() => {
     const parameter = editor.touched === null ? undefined : findParameter(editor.touched)
     const known = parameter && editor.sound.values[parameter.cc]
-    if (editor.preset && !parameter) return { name: 'From the sound bank', value: editor.preset.name }
+    if (editor.preset && !parameter) return { name: editor.preset.category === 'own' ? 'From My sounds' : 'From the sound bank', value: editor.preset.name }
     return parameter && known
       ? { name: `${SECTION_NAMES[parameter.section]}, ${parameter.label.toLowerCase()}`, value: formatFor(parameter, editor.sound)(known.value) }
       : { name: editor.slot === null ? 'No pattern chosen' : 'Pattern', value: editor.slot === null ? '–' : slotName(editor.slot) }
@@ -41,6 +57,11 @@
       title="Copies the current sound into the pattern you are editing."
       onclick={() => editor.storeSound()}>Keep in pattern</button
     >
+    <form class="wide" onsubmit={save}>
+      <input type="text" bind:value={name} oninput={() => (message = '')} maxlength="24" placeholder="Name this sound" aria-label="Name for this sound" disabled={!editor.canSaveSound} />
+      <button disabled={!editor.canSaveSound || !name.trim()} title="Keeps the current sound in the sound bank, under My sounds.">{replaces ? 'Replace' : 'Save'}</button>
+    </form>
+    <p class="wide" role="status">{message}</p>
   </div>
 
   <div class="group" role="group" aria-labelledby="pattern-actions">
@@ -97,6 +118,20 @@
   }
   .wide {
     grid-column: 1 / -1;
+  }
+  form {
+    display: flex;
+    gap: 0.4rem;
+  }
+  form input {
+    flex: 1;
+  }
+  p {
+    color: var(--muted);
+    font-size: 0.8125rem;
+  }
+  p:empty {
+    display: none;
   }
   h2 {
     grid-column: 1 / -1;

@@ -6,11 +6,12 @@ import { writePatterns } from './prm/export'
 import { loadLibrary, saveLibrary } from './prm/library'
 import { slotFromFileName } from './prm/slots'
 import { ClockSender, TempoMeter } from './s1/clock'
+import { Collection, savedValues, type BankSound } from './s1/collection.svelte'
 import type { PlaybackEvent } from './s1/playback'
 import { Player } from './s1/player.svelte'
 import { demoPattern, type DemoId } from './s1/demos'
 import { initSound, initValue } from './s1/init'
-import { presetValues, type Preset } from './s1/preset'
+import { presetValues } from './s1/preset'
 import { applyLive, patternValues, soundFromPattern, storeLiveSound, unknownSound, withBackup } from './s1/sound'
 
 const SETTINGS_KEY = 's1-buddy.settings'
@@ -54,7 +55,8 @@ class Editor {
     finished: () => {},
   })
   /** The sound bank entry sent last. */
-  preset = $state.raw<Preset | null>(null)
+  preset = $state.raw<BankSound | null>(null)
+  readonly collection = new Collection()
   /** Null picks the demo that suits the sound. */
   demoChoice = $state<DemoId | null>(null)
   readonly demoId = $derived<DemoId>(this.demoChoice ?? this.preset?.demo ?? DEFAULT_DEMO)
@@ -188,17 +190,43 @@ class Editor {
 
   /** Puts the synth on the init sound, so that both sides match without a backup. Patterns stay as they are. */
   sendInitSound(): void {
-    this.setValues(initSound(this.pattern && this.sound.delaySynced))
+    this.setValues(initSound(this.#delaySynced))
     this.touched = null
     this.preset = null
   }
 
+  /** Undefined when no pattern tells, because the S-1 does not send it. */
+  get #delaySynced(): boolean | undefined {
+    return this.pattern && this.sound.delaySynced
+  }
+
   /** Puts the synth on a sound from the bank. Patterns stay as they are. */
-  loadPreset(preset: Preset): void {
+  loadPreset(preset: BankSound): void {
     if (this.link.status !== 'connected') return
-    this.setValues(presetValues(preset, this.pattern && this.sound.delaySynced))
+    this.setValues(preset.category === 'own' ? savedValues(preset, this.#delaySynced) : presetValues(preset, this.#delaySynced))
     this.touched = null
     this.preset = preset
+  }
+
+  /** A sound with unknown settings would not come back the same. */
+  get canSaveSound(): boolean {
+    return initSound(this.#delaySynced).every(([cc]) => this.sound.values[cc])
+  }
+
+  /** Keeps the current sound in the bank under a name. */
+  saveSound(name: string): void {
+    if (!this.canSaveSound || !name.trim()) return
+    const sound: BankSound = {
+      name: name.trim(),
+      category: 'own',
+      hint: '',
+      demo: this.preset?.demo ?? DEFAULT_DEMO,
+      values: patternValues(this.sound),
+      delaySynced: this.#delaySynced,
+    }
+    this.collection.save(sound)
+    this.touched = null
+    this.preset = sound
   }
 
   selectSlot(slot: number): void {
