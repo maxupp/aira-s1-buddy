@@ -66,15 +66,17 @@
       onclick={() => editor.sendInitSound()}>Init sound</button
     >
     <button type="button" disabled={!editor.canSendSound} title="Sends every value shown here to the synth." onclick={() => editor.sendSound()}>Send sound</button>
-    <button type="button" aria-pressed={editor.comparing || !editor.edited} disabled={!connected || !editor.canCompare} title="Plays the sound as you chose it. Your changes are kept." onclick={() => editor.hearOriginal(true)}>Original</button>
-    <button type="button" aria-pressed={editor.edited && !editor.comparing} disabled={!connected || !editor.canCompare} title="Plays the sound with your changes." onclick={() => editor.hearOriginal(false)}>Edited</button>
-    <button
-      type="button"
-      class="wide"
-      disabled={!editor.canMutate}
-      title="Changes this sound at random. Press again for another try. Undo goes back."
-      onclick={() => editor.mutateSound()}>Mutate</button
-    >
+    <div class="wide edits" role="group" aria-label="Your changes">
+      <button type="button" aria-pressed={editor.comparing || !editor.edited} disabled={!connected || !editor.canCompare} title="Plays the sound as you chose it. Your changes are kept." onclick={() => editor.hearOriginal(true)}>Original</button>
+      <button type="button" aria-pressed={editor.edited && !editor.comparing} disabled={!connected || !editor.canCompare} title="Plays the sound with your changes." onclick={() => editor.hearOriginal(false)}>Edited</button>
+      <button
+        type="button"
+        class="wide"
+        disabled={!editor.canMutate}
+        title="Changes this sound at random. Press again for another try. Undo goes back."
+        onclick={() => editor.mutateSound()}>Mutate</button
+      >
+    </div>
     <button
       type="button"
       class="wide"
@@ -143,6 +145,18 @@
   }
   .wide {
     grid-column: 1 / -1;
+  }
+  .edits {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 3px;
+    padding: 3px;
+    border-radius: 9px;
+    background: var(--well);
+  }
+  .edits [aria-pressed='false'] {
+    background: transparent;
+    color: var(--muted);
   }
   form {
     display: flex;
